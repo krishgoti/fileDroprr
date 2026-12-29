@@ -1,0 +1,42 @@
+# Strict production profile — fails fast if secrets or schema checks fail; no dev defaults.
+spring:
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST}:${POSTGRES_PORT:5432}/${POSTGRES_DB}
+    username: ${POSTGRES_USER}
+    password: ${POSTGRES_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 10000
+      idle-timeout: 300000
+      max-lifetime: 1800000
+      leak-detection-threshold: 15000
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+    validate-on-migrate: true
+    locations: classpath:db/migration
+  lifecycle:
+    timeout-per-shutdown-phase: 25s
+
+server:
+  shutdown: graceful
+  forward-headers-strategy: framework
+  tomcat:
+    connection-timeout: 20s
+    max-connections: 4096
+    accept-count: 200
+    threads:
+      max: 200
+      min-spare: 10
+  error:
+    include-message: never
+    include-stacktrace: never
+
+xenderneo:
+  allow-private-lan-origins: false
+  trust-proxy-headers: true

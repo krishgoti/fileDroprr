@@ -1,0 +1,148 @@
+# Production stack: Caddy (HTTPS/WSS) + Client + Spring Boot + PostgreSQL + coturn
+# Usage:
+#   cp .env.example .env   # fill in strong random secrets
+#   docker compose -f docker-compose.prod.yml up -d --build
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: xenderneo-caddy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      client:
+        condition: service_healthy
+      server:
+        condition: service_healthy
+    networks:
+      - internal
+
+  client:
+    build:
+      context: ./client
+    container_name: xenderneo-client
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    networks:
+      - internal
+
+  server:
+    build:
+      context: ./server
+    container_name: xenderneo-server
+    restart: unless-stopped
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    environment:
+      SPRING_PROFILES_ACTIVE: postgres,prod
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      XENDERNEO_ALLOW_PRIVATE_LAN: "false"
+      XENDERNEO_CORS_ALLOWED_ORIGINS: ${XENDERNEO_CORS_ALLOWED_ORIGINS:?Set XENDERNEO_CORS_ALLOWED_ORIGINS in .env}
+      XENDERNEO_STUN_URLS: ${XENDERNEO_STUN_URLS:-stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}
+      XENDERNEO_TURN_URLS: ${XENDERNEO_TURN_URLS:?Set XENDERNEO_TURN_URLS in .env}
+      XENDERNEO_TURN_SHARED_SECRET: ${TURN_SHARED_SECRET:?Set TURN_SHARED_SECRET in .env}
+      XENDERNEO_TURN_TTL_SECONDS: ${XENDERNEO_TURN_TTL_SECONDS:-600}
+      XENDERNEO_ADMIN_API_KEY: ${XENDERNEO_ADMIN_API_KEY:?Set XENDERNEO_ADMIN_API_KEY in .env}
+      XENDERNEO_MAX_FILE_SIZE_BYTES: ${XENDERNEO_MAX_FILE_SIZE_BYTES:-2147483648}
+      XENDERNEO_MAX_BATCH_SIZE_BYTES: ${XENDERNEO_MAX_BATCH_SIZE_BYTES:-5368709120}
+      XENDERNEO_MAX_FILES_PER_BATCH: ${XENDERNEO_MAX_FILES_PER_BATCH:-200}
+      XENDERNEO_MAX_TURBO_STREAMS: ${XENDERNEO_MAX_TURBO_STREAMS:-16}
+      XENDERNEO_MAX_HTTP_SIGNAL_CLIENTS: ${XENDERNEO_MAX_HTTP_SIGNAL_CLIENTS:-500}
+      XENDERNEO_MAX_ACTIVE_SESSIONS: ${XENDERNEO_MAX_ACTIVE_SESSIONS:-500}
+      XENDERNEO_SESSION_TTL_SECONDS: ${XENDERNEO_SESSION_TTL_SECONDS:-900}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health | grep -q '\"status\":\"ok\"'"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 35s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - internal
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: xenderneo-postgres-prod
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - xenderneo_pgdata_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  coturn:
+    image: coturn/coturn:4.6-alpine
+    container_name: xenderneo-coturn-prod
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    command:
+      - "-n"
+      - "--log-file=stdout"
+      - "--realm=${TURN_REALM:?Set TURN_REALM in .env}"
+      - "--use-auth-secret"
+      - "--static-auth-secret=${TURN_SHARED_SECRET:?Set TURN_SHARED_SECRET in .env}"
+      - "--listening-port=3478"
+      - "--min-port=49152"
+      - "--max-port=49252"
+      - "--fingerprint"
+      - "--no-cli"
+      - "--no-loopback-peers"
+      - "--no-multicast-peers"
+      - "--denied-peer-ip=10.0.0.0-10.255.255.255"
+      - "--denied-peer-ip=172.16.0.0-172.31.255.255"
+      - "--denied-peer-ip=192.168.0.0-192.168.255.255"
+      - "--denied-peer-ip=127.0.0.0-127.255.255.255"
+      - "--denied-peer-ip=169.254.0.0-169.254.255.255"
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "49152-49252:49152-49252/udp"
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  caddy_data:
+  caddy_config:
+  xenderneo_pgdata_prod:

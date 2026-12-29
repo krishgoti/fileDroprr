@@ -1,0 +1,38 @@
+# xenderNEO coturn configuration example (production cross-network WebRTC relay)
+# Copy to turnserver.conf and inject secrets via environment variables or orchestration.
+# NEVER commit real static-auth-secret values or TLS private keys to source control.
+
+listening-port=3478
+tls-listening-port=5349
+min-port=49152
+max-port=49252
+
+# Realm must match your public TURN domain
+realm=turn.example.com
+
+# Time-limited REST API credentials (HMAC-SHA1 matching IceConfigService.java)
+use-auth-secret
+# static-auth-secret=<REPLACE_WITH_LONG_RANDOM_SECRET>
+
+fingerprint
+no-cli
+no-loopback-peers
+no-multicast-peers
+
+# Block relaying to private/RFC1918 networks (SSRF protection)
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+
+# TLS certificates (required for turns:// over port 5349)
+# cert=/etc/letsencrypt/live/turn.example.com/fullchain.pem
+# pkey=/etc/letsencrypt/live/turn.example.com/privkey.pem
+
+# Optional public external IP if running behind NAT (e.g. AWS/GCP/Azure)
+# external-ip=<PUBLIC_IP>/<PRIVATE_IP>
+
+# Logs without exposing payload contents
+simple-log
+log-file=stdout

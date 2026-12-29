@@ -1,0 +1,9 @@
+XenderNEO Prototype Demo Document
+=================================
+Date: 2026-12-23
+Protocol: WebRTC RTCDataChannel (DTLS encrypted)
+Integrity: Streaming SHA-256 verification
+Storage: Zero cloud uploads (direct peer-to-peer)
+
+This document was transferred live between two browser tabs
+during the XenderNEO automated demonstration.

@@ -1,0 +1,135 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Warm ivory desktop palette with deep indigo & muted violet accents */
+:root,
+[data-theme='light'] {
+  --neo-bg: #FAF9F6;
+  --neo-surface: #FFFFFF;
+  --neo-elevated: #F4F3EF;
+  --neo-border: #E6E4DD;
+  --neo-border-strong: #D2CFC6;
+  --neo-text: #1E1B2E;
+  --neo-text-muted: #4A465C;
+  --neo-text-subtle: #6B6879;
+  --neo-input-bg: #FFFFFF;
+  --neo-hover: #EEF0FB;
+  --neo-sidebar: #F4F3EF;
+  --neo-header: rgba(250, 249, 246, 0.92);
+  --neo-primary: #3730A3;
+  --neo-primary-hover: #312E81;
+  --neo-violet: #6D5CAE;
+  --neo-success: #16A34A;
+  --neo-shadow: 0 1px 2px rgba(30, 27, 46, 0.04), 0 4px 16px rgba(30, 27, 46, 0.03);
+}
+
+[data-theme='dark'] {
+  --neo-bg: #141226;
+  --neo-surface: #1C1933;
+  --neo-elevated: #252142;
+  --neo-border: rgba(230, 228, 221, 0.12);
+  --neo-border-strong: rgba(109, 92, 174, 0.45);
+  --neo-text: #F6F5F9;
+  --neo-text-muted: #CBC7DB;
+  --neo-text-subtle: #9A95B0;
+  --neo-input-bg: #17142B;
+  --neo-hover: rgba(109, 92, 174, 0.16);
+  --neo-sidebar: #110F21;
+  --neo-header: rgba(20, 18, 38, 0.92);
+  --neo-primary: #6366F1;
+  --neo-primary-hover: #4F46E5;
+  --neo-violet: #A78BFA;
+  --neo-success: #22C55E;
+  --neo-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+@layer base {
+  html,
+  body {
+    min-height: 100%;
+    background-color: var(--neo-bg);
+    color: var(--neo-text);
+    overflow-x: hidden;
+    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    line-height: 1.5;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.bg-neo-canvas {
+  background-color: var(--neo-bg);
+}
+
+.neo-surface {
+  background-color: var(--neo-surface);
+  border: 1px solid var(--neo-border);
+  box-shadow: var(--neo-shadow);
+}
+
+.neo-elevated {
+  background-color: var(--neo-elevated);
+  border: 1px solid var(--neo-border);
+}
+
+.neo-sidebar {
+  background-color: var(--neo-sidebar);
+  border-color: var(--neo-border);
+}
+
+.neo-header {
+  background-color: var(--neo-header);
+  border-color: var(--neo-border);
+  backdrop-filter: blur(8px);
+}
+
+.neo-input {
+  background-color: var(--neo-input-bg);
+  border: 1px solid var(--neo-border);
+  color: var(--neo-text);
+}
+.neo-input:focus {
+  border-color: var(--neo-primary);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(55, 48, 163, 0.12);
+}
+
+.neo-text {
+  color: var(--neo-text);
+}
+.neo-muted {
+  color: var(--neo-text-muted);
+}
+.neo-subtle {
+  color: var(--neo-text-subtle);
+}
+
+.neo-hover:hover {
+  background-color: var(--neo-hover);
+}
+
+.focus-neo:focus-visible {
+  outline: 2px solid var(--neo-primary);
+  outline-offset: 2px;
+}
+
+/* Subtle warm scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(107, 104, 121, 0.25);
+  border-radius: 999px;
+}

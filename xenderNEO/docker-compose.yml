@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: xenderneo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-xenderneo}
+      POSTGRES_USER: ${POSTGRES_USER:-xenderneo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-xenderneo_dev}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - xenderneo_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-xenderneo} -d ${POSTGRES_DB:-xenderneo}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Optional TURN relay for cross-network WebRTC testing/deployment.
+  # Start with: TURN_SHARED_SECRET=<strong-random-secret> docker compose --profile turn up -d coturn
+  coturn:
+    image: coturn/coturn:4.6-alpine
+    container_name: xenderneo-coturn
+    profiles: ["turn"]
+    restart: unless-stopped
+    command:
+      - "-n"
+      - "--log-file=stdout"
+      - "--realm=${TURN_REALM:-xenderneo.local}"
+      - "--use-auth-secret"
+      - "--static-auth-secret=${TURN_SHARED_SECRET:?Set TURN_SHARED_SECRET env var}"
+      - "--listening-port=3478"
+      - "--min-port=49152"
+      - "--max-port=49252"
+      - "--fingerprint"
+      - "--no-loopback-peers"
+      - "--no-multicast-peers"
+      - "--denied-peer-ip=10.0.0.0-10.255.255.255"
+      - "--denied-peer-ip=172.16.0.0-172.31.255.255"
+      - "--denied-peer-ip=192.168.0.0-192.168.255.255"
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "49152-49252:49152-49252/udp"
+
+volumes:
+  xenderneo_pgdata:

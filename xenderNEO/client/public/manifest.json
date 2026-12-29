@@ -1,0 +1,17 @@
+{
+  "name": "xenderNEO",
+  "short_name": "xenderNEO",
+  "description": "Share Anything. Anywhere. Securely. Direct encrypted peer-to-peer local file transfer.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050B18",
+  "theme_color": "#081226",
+  "icons": [
+    {
+      "src": "/xender-neo-logo.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

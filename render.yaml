@@ -4,7 +4,7 @@ services:
   - type: web
     name: filedroprr-server
     runtime: docker
-    rootDir: server
+    rootDir: xenderNEO/server
     dockerfilePath: ./Dockerfile
     plan: free
     healthCheckPath: /api/health

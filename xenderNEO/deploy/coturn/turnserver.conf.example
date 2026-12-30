@@ -1,4 +1,4 @@
-# xenderNEO coturn configuration example (production cross-network WebRTC relay)
+# fileDroprr coturn configuration example (production cross-network WebRTC relay)
 # Copy to turnserver.conf and inject secrets via environment variables or orchestration.
 # NEVER commit real static-auth-secret values or TLS private keys to source control.
 

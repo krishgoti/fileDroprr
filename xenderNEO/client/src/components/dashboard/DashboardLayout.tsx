@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Sidebar, { type NavItem } from './Sidebar.tsx';
 import TopHeader from './TopHeader.tsx';
+import { isStaticHostWithoutBackend } from '../../utils/endpoints.ts';
 import type { AppView, DeviceType, SecurityEvent } from '../../types/protocol.ts';
 
 interface DashboardLayoutProps {
@@ -63,7 +64,9 @@ export default function DashboardLayout({
         {signalingStatus === 'offline' && (
           <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 lg:px-10 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[13px]">
             <span className="text-amber-800 font-medium">
-              Connection paused — check your network and try again.
+              {isStaticHostWithoutBackend()
+                ? 'Backend server is not configured — deploy the Java server and set VITE_BACKEND_URL in Vercel.'
+                : 'Connection paused — check your network and try again.'}
             </span>
             <button
               type="button"

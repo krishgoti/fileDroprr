@@ -1,6 +1,6 @@
-# xenderNEO — Production Deployment Guide
+# fileDroprr — Production Deployment Guide
 
-This guide covers deploying **xenderNEO** publicly with **HTTPS/WSS**, **PostgreSQL + Flyway**, **coturn TURN relay**, **Docker Compose**, health checks, backups, and cross-network testing.
+This guide covers deploying **fileDroprr** publicly with **HTTPS/WSS**, **PostgreSQL + Flyway**, **coturn TURN relay**, **Docker Compose**, health checks, backups, and cross-network testing.
 
 ---
 

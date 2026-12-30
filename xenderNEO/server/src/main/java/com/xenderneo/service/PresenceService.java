@@ -156,7 +156,7 @@ public class PresenceService {
 
     public PeerInfo registerPeer(String peerId, String rawDeviceId, String rawName, String rawType, String rawPlatform) {
         String deviceId = Sanitizer.text(rawDeviceId, 64, peerId);
-        String name = Sanitizer.text(rawName, 40, "XenderNEO Device");
+        String name = Sanitizer.text(rawName, 40, "fileDroprr Device");
         String deviceType = Sanitizer.deviceType(rawType);
         String platform = Sanitizer.text(rawPlatform, 40, "Browser");
         Instant now = Instant.now();

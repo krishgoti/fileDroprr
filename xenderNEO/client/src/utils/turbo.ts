@@ -1,5 +1,6 @@
 import type { FileMeta, TransferProgress } from '../types/protocol.ts';
 import { createSequentialReceiveWriter } from '../transfer/streamWriter.ts';
+import { apiUrl } from './endpoints.ts';
 
 export interface TurboUploadOptions {
   code: string;
@@ -28,7 +29,7 @@ export function uploadFileTurbo({
       name: meta.name,
       type: meta.type || 'application/octet-stream',
     });
-    const url = `/api/turbo/${encodeURIComponent(code)}/${encodeURIComponent(meta.id)}?${params.toString()}`;
+    const url = apiUrl(`/api/turbo/${encodeURIComponent(code)}/${encodeURIComponent(meta.id)}?${params.toString()}`);
     const xhr = new XMLHttpRequest();
     const startedAt = performance.now();
     let lastSampleAt = startedAt;
@@ -112,7 +113,7 @@ export function getTurboDownloadUrl(code: string, meta: FileMeta, token?: string
     size: String(meta.size),
   });
   if (token) params.set('token', token);
-  return `/api/turbo/${encodeURIComponent(code)}/${encodeURIComponent(meta.id)}?${params.toString()}`;
+  return apiUrl(`/api/turbo/${encodeURIComponent(code)}/${encodeURIComponent(meta.id)}?${params.toString()}`);
 }
 
 export async function downloadFileTurboStream({

@@ -1,4 +1,5 @@
 import type { EventSeverity, SecurityEvent, TransferRecord, TrustedDevice } from '../types/protocol.ts';
+import { apiUrl } from './endpoints.ts';
 
 export interface IceConfigResponse {
   iceServers: RTCIceServer[];
@@ -42,12 +43,12 @@ export const BackendApi = {
     if (authPromise) return authPromise;
     authPromise = (async () => {
       try {
-        const res = await fetch('/api/devices/auth', {
+        const res = await fetch(apiUrl('/api/devices/auth'), {
           method: 'POST',
           headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             deviceId,
-            name: profile?.name || 'XenderNEO Device',
+            name: profile?.name || 'fileDroprr Device',
             deviceType: profile?.deviceType || 'browser',
             platform: profile?.platform || 'Browser',
           }),
@@ -70,7 +71,7 @@ export const BackendApi = {
 
   async iceServers(): Promise<IceConfigResponse> {
     try {
-      const res = await fetch('/api/ice-servers');
+      const res = await fetch(apiUrl('/api/ice-servers'));
       if (!res.ok) throw new Error('ICE config unavailable');
       return (await res.json()) as IceConfigResponse;
     } catch {
@@ -78,7 +79,7 @@ export const BackendApi = {
     }
   },
   async networkInfo(): Promise<{ port: number; primaryIp: string | null }> {
-    const res = await fetch('/api/network-info');
+    const res = await fetch(apiUrl('/api/network-info'));
     if (!res.ok) throw new Error('Network info unavailable');
     return res.json();
   },
@@ -88,7 +89,7 @@ export const BackendApi = {
     expectedHash?: string; actualHash?: string; verified: boolean; durationSec?: number;
   }): Promise<void> {
     if (!getDeviceToken()) return;
-    await fetch('/api/transfers', {
+    await fetch(apiUrl('/api/transfers'), {
       method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ ...item, deviceId }),
     }).catch(() => {});
@@ -96,7 +97,7 @@ export const BackendApi = {
   async listTransfers(deviceId: string): Promise<TransferRecord[] | null> {
     if (!getDeviceToken()) return null;
     try {
-      const res = await fetch(`/api/transfers?deviceId=${encodeURIComponent(deviceId)}`, { headers: authHeaders() });
+      const res = await fetch(apiUrl(`/api/transfers?deviceId=${encodeURIComponent(deviceId)}`), { headers: authHeaders() });
       if (!res.ok) return null;
       const rows = (await res.json()) as Array<Record<string, unknown>>;
       return rows.map((r) => ({
@@ -115,12 +116,12 @@ export const BackendApi = {
   },
   async clearTransfers(deviceId: string): Promise<void> {
     if (!getDeviceToken()) return;
-    await fetch(`/api/transfers?deviceId=${encodeURIComponent(deviceId)}`, { method: 'DELETE', headers: authHeaders() }).catch(() => {});
+    await fetch(apiUrl(`/api/transfers?deviceId=${encodeURIComponent(deviceId)}`), { method: 'DELETE', headers: authHeaders() }).catch(() => {});
   },
   async listTrustedDevices(ownerDeviceId: string): Promise<TrustedDevice[] | null> {
     if (!getDeviceToken()) return null;
     try {
-      const res = await fetch(`/api/trusted-devices?ownerDeviceId=${encodeURIComponent(ownerDeviceId)}`, { headers: authHeaders() });
+      const res = await fetch(apiUrl(`/api/trusted-devices?ownerDeviceId=${encodeURIComponent(ownerDeviceId)}`), { headers: authHeaders() });
       if (!res.ok) return null;
       const rows = (await res.json()) as Array<Record<string, unknown>>;
       return rows.map((r) => ({
@@ -134,18 +135,18 @@ export const BackendApi = {
   },
   async trustDevice(ownerDeviceId: string, device: { deviceId: string; name: string; deviceType: string; platform?: string }): Promise<void> {
     if (!getDeviceToken()) return;
-    await fetch(`/api/trusted-devices?ownerDeviceId=${encodeURIComponent(ownerDeviceId)}`, {
+    await fetch(apiUrl(`/api/trusted-devices?ownerDeviceId=${encodeURIComponent(ownerDeviceId)}`), {
       method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(device),
     }).catch(() => {});
   },
   async untrustDevice(ownerDeviceId: string, trustedDeviceId: string): Promise<void> {
     if (!getDeviceToken()) return;
-    await fetch(`/api/trusted-devices/${encodeURIComponent(trustedDeviceId)}?ownerDeviceId=${encodeURIComponent(ownerDeviceId)}`, { method: 'DELETE', headers: authHeaders() }).catch(() => {});
+    await fetch(apiUrl(`/api/trusted-devices/${encodeURIComponent(trustedDeviceId)}?ownerDeviceId=${encodeURIComponent(ownerDeviceId)}`), { method: 'DELETE', headers: authHeaders() }).catch(() => {});
   },
   async listSecurityEvents(deviceId: string): Promise<SecurityEvent[] | null> {
     if (!getDeviceToken()) return null;
     try {
-      const res = await fetch(`/api/security-events?deviceId=${encodeURIComponent(deviceId)}`, { headers: authHeaders() });
+      const res = await fetch(apiUrl(`/api/security-events?deviceId=${encodeURIComponent(deviceId)}`), { headers: authHeaders() });
       if (!res.ok) return null;
       const rows = (await res.json()) as Array<Record<string, unknown>>;
       return rows.map((r) => ({
@@ -157,18 +158,18 @@ export const BackendApi = {
   },
   async logSecurityEvent(deviceId: string, type: string, title: string, detail: string, severity: EventSeverity): Promise<void> {
     if (!getDeviceToken()) return;
-    await fetch('/api/security-events', {
+    await fetch(apiUrl('/api/security-events'), {
       method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ deviceId, type, title, detail, severity }),
     }).catch(() => {});
   },
   async clearSecurityEvents(deviceId: string): Promise<void> {
     if (!getDeviceToken()) return;
-    await fetch(`/api/security-events?deviceId=${encodeURIComponent(deviceId)}`, { method: 'DELETE', headers: authHeaders() }).catch(() => {});
+    await fetch(apiUrl(`/api/security-events?deviceId=${encodeURIComponent(deviceId)}`), { method: 'DELETE', headers: authHeaders() }).catch(() => {});
   },
   async submitContact(payload: { name: string; email: string; phone: string; reason: string; message: string }): Promise<{ ok: boolean; error?: string; message?: string }> {
     try {
-      const res = await fetch('/api/contact', {
+      const res = await fetch(apiUrl('/api/contact'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

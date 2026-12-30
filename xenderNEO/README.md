@@ -1,4 +1,4 @@
-# xenderNEO
+# fileDroprr
 
 > Share Anything. Anywhere. Securely.
 

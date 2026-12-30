@@ -2,7 +2,7 @@
   "name": "xender-neo",
   "version": "2.0.0",
   "private": true,
-  "description": "xenderNEO - React + TypeScript, Java + Spring Boot, WebRTC + WebSocket, PostgreSQL / H2",
+  "description": "fileDroprr - React + TypeScript, Java + Spring Boot, WebRTC + WebSocket, PostgreSQL / H2",
   "scripts": {
     "install:client": "npm install --prefix client",
     "dev:server": "cmd /c \"cd server && mvnw.cmd spring-boot:run\"",

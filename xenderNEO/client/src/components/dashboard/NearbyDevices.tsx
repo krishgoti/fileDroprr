@@ -61,7 +61,7 @@ export default function NearbyDevices({ devices, onRefresh, onManage, onSendToDe
               <Smartphone className="w-5 h-5" />
             </div>
             <p className="text-[14px] font-medium neo-text">No nearby devices</p>
-            <p className="text-[13px] neo-subtle mt-1">Open xenderNEO on another device to connect.</p>
+            <p className="text-[13px] neo-subtle mt-1">Open fileDroprr on another device to connect.</p>
           </div>
         ) : (
           <ul className="divide-y divide-[var(--neo-border)]">

@@ -1,4 +1,5 @@
 import { safeRandomId } from './crypto.ts';
+import { apiUrl, wsSignalingUrl } from './endpoints.ts';
 import type { WsAck } from '../types/protocol.ts';
 
 type EventHandler = (data: unknown) => void;
@@ -62,10 +63,9 @@ export class SignalingClient {
   }
 
   private tryWebSocket(): void {
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     let ws: WebSocket;
     try {
-      ws = new WebSocket(`${proto}//${window.location.host}/ws/signaling`);
+      ws = new WebSocket(wsSignalingUrl());
     } catch {
       void this.startHttpFallback();
       return;
@@ -137,7 +137,7 @@ export class SignalingClient {
   private async startHttpFallback(): Promise<void> {
     if (this.manualClose || this.transport === 'http') return;
     try {
-      const res = await fetch('/api/signal/open', { method: 'POST' });
+      const res = await fetch(apiUrl('/api/signal/open'), { method: 'POST' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { ok?: boolean; clientId?: string; token?: string };
       if (!data.ok || !data.clientId || !data.token || this.manualClose) throw new Error('Invalid signaling session');
@@ -165,7 +165,7 @@ export class SignalingClient {
       const ctrl = new AbortController();
       this.pollAbort = ctrl;
       try {
-        const res = await fetch(`/api/signal/poll?clientId=${encodeURIComponent(clientId)}`, {
+        const res = await fetch(apiUrl(`/api/signal/poll?clientId=${encodeURIComponent(clientId)}`), {
           signal: ctrl.signal,
           headers: { 'X-Signal-Token': token },
         });
@@ -244,7 +244,7 @@ export class SignalingClient {
       return;
     }
     if (this.transport === 'http' && this.httpClientId && this.httpClientToken) {
-      void fetch('/api/signal/send', {
+      void fetch(apiUrl('/api/signal/send'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Signal-Token': this.httpClientToken },
         body: JSON.stringify({ clientId: this.httpClientId, type, payload }),
@@ -262,7 +262,7 @@ export class SignalingClient {
 
     if (this.transport === 'http' && this.httpClientId && this.httpClientToken) {
       try {
-        const res = await fetch('/api/signal/send', {
+        const res = await fetch(apiUrl('/api/signal/send'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Signal-Token': this.httpClientToken },
           body: JSON.stringify({ clientId: this.httpClientId, type, requestId: safeRandomId(), payload }),
@@ -301,7 +301,7 @@ export class SignalingClient {
       const tok = this.httpClientToken;
       this.httpClientId = null;
       this.httpClientToken = null;
-      void fetch('/api/signal/close', {
+      void fetch(apiUrl('/api/signal/close'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(tok ? { 'X-Signal-Token': tok } : {}) },
         body: JSON.stringify({ clientId: id }),

@@ -15,7 +15,7 @@
     <artifactId>xenderneo-server</artifactId>
     <version>2.0.0</version>
     <name>xenderneo-server</name>
-    <description>xenderNEO Java + Spring Boot WebRTC Signaling &amp; Metadata Server (Zero file storage)</description>
+    <description>fileDroprr Java + Spring Boot WebRTC Signaling &amp; Metadata Server (Zero file storage)</description>
 
     <properties>
         <java.version>17</java.version>

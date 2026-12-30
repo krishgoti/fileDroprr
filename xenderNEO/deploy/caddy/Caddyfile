@@ -1,4 +1,4 @@
-# Production HTTPS/WSS reverse proxy for xenderNEO (automatic Let's Encrypt TLS)
+# Production HTTPS/WSS reverse proxy for fileDroprr (automatic Let's Encrypt TLS)
 {$DOMAIN:localhost} {
     encode zstd gzip
 

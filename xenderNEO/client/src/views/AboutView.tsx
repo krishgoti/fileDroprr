@@ -87,15 +87,15 @@ export default function AboutView({ lanUrl }: { lanUrl: string }) {
       {/* Hero / Brand Overview */}
       <section className="neo-surface rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row items-center sm:items-start gap-5 text-center sm:text-left">
         <div className="w-20 h-20 rounded-2xl bg-white p-1.5 shadow-sm border border-black/10 flex items-center justify-center shrink-0 overflow-hidden">
-          <img src="/xender-neo-logo.png" alt="xenderNEO logo" className="w-full h-full object-contain" />
+          <img src="/xender-neo-logo.png" alt="fileDroprr logo" className="w-full h-full object-contain" />
         </div>
         <div className="flex-1">
           <h1 className="text-2xl sm:text-3xl font-bold neo-text">
-            About xender<span className="text-[#FF6A00]">NEO</span>
+            About file<span className="text-[#FF6A00]">Droprr</span>
           </h1>
           <p className="mt-1 text-sm font-medium neo-muted">Share Anything. Anywhere. Securely.</p>
           <p className="mt-3 text-sm neo-subtle leading-relaxed">
-            xenderNEO is a fast, private, cross-device file sharing app built for everyday use over local Wi-Fi or hotspot.
+            fileDroprr is a fast, private, cross-device file sharing app built for everyday use over local Wi-Fi or hotspot.
             Share photos, HD videos, APKs, documents, and entire folders between phones and computers — with no cloud uploads,
             no cables, and no sign-up required.
           </p>
@@ -116,7 +116,7 @@ export default function AboutView({ lanUrl }: { lanUrl: string }) {
       {/* How to Use */}
       <section className="neo-surface rounded-2xl p-6 flex flex-col gap-4">
         <div>
-          <h2 className="text-lg font-bold neo-text">How to Use xenderNEO</h2>
+          <h2 className="text-lg font-bold neo-text">How to Use fileDroprr</h2>
           <p className="text-xs neo-subtle mt-0.5">
             Open <span className="font-mono neo-text">{lanUrl || window.location.origin}</span> on the other device and follow these 4 quick steps.
           </p>

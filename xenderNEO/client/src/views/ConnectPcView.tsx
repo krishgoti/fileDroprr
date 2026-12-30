@@ -19,7 +19,7 @@ export default function ConnectPcView({ lanUrl, pairingCode, onStartPcReceive, o
       </div>
       <div className="neo-surface rounded-2xl p-6 sm:p-8 flex flex-col gap-6">
         <div className="text-center flex flex-col items-center">
-          <div className="w-16 h-16 rounded-2xl bg-white p-1.5 shadow-sm border border-black/10 flex items-center justify-center overflow-hidden mb-3"><img src="/xender-neo-logo.png" alt="xenderNEO logo" className="w-full h-full object-contain" /></div>
+          <div className="w-16 h-16 rounded-2xl bg-white p-1.5 shadow-sm border border-black/10 flex items-center justify-center overflow-hidden mb-3"><img src="/xender-neo-logo.png" alt="fileDroprr logo" className="w-full h-full object-contain" /></div>
           <h1 className="text-2xl font-bold neo-text">Connect Phone ↔ PC</h1>
           <p className="mt-1.5 text-sm neo-subtle max-w-lg mx-auto">Scan the QR code from Android Chrome or any device on the same Wi-Fi — no cable, no cloud, no login.</p>
         </div>

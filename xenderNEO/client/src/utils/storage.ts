@@ -156,7 +156,7 @@ export const LocalStore = {
 };
 
 export function detectDeviceProfile(): { deviceType: DeviceType; platform: string; defaultName: string } {
-  if (typeof navigator === 'undefined') return { deviceType: 'browser', platform: 'Browser', defaultName: 'XenderNEO Device' };
+  if (typeof navigator === 'undefined') return { deviceType: 'browser', platform: 'Browser', defaultName: 'fileDroprr Device' };
   const ua = navigator.userAgent || '';
   const isAndroid = /Android/i.test(ua);
   const isIOS = /iPhone|iPad|iPod/i.test(ua);

@@ -37,7 +37,7 @@ public class DeviceAuthService {
         if (deviceId.isEmpty()) {
             return new AuthResult(false, null, null, "Valid deviceId is required.", 400);
         }
-        String name = Sanitizer.text(rawName, 40, "XenderNEO Device");
+        String name = Sanitizer.text(rawName, 40, "fileDroprr Device");
         String type = Sanitizer.deviceType(rawType);
         String platform = Sanitizer.text(rawPlatform, 40, "Browser");
         Instant now = Instant.now();

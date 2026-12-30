@@ -23,7 +23,7 @@ spring:
       request-timeout: -1
 
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${PORT:${SERVER_PORT:8080}}
   address: ${SERVER_HOST:0.0.0.0}
   server-header: ""
   error:

@@ -1,0 +1,45 @@
+# One-click Render Blueprint for fileDroprr Spring Boot backend + PostgreSQL
+# Deploy: Render Dashboard -> New -> Blueprint -> select krishgoti/fileDroprr
+services:
+  - type: web
+    name: filedroprr-server
+    runtime: docker
+    rootDir: server
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: postgres,prod
+      - key: XENDERNEO_ALLOW_PRIVATE_LAN
+        value: "false"
+      - key: XENDERNEO_CORS_ALLOWED_ORIGINS
+        value: https://filedroprr.vercel.app
+      - key: XENDERNEO_ADMIN_API_KEY
+        generateValue: true
+      - key: POSTGRES_HOST
+        fromDatabase:
+          name: filedroprr-db
+          property: host
+      - key: POSTGRES_PORT
+        fromDatabase:
+          name: filedroprr-db
+          property: port
+      - key: POSTGRES_DB
+        fromDatabase:
+          name: filedroprr-db
+          property: database
+      - key: POSTGRES_USER
+        fromDatabase:
+          name: filedroprr-db
+          property: user
+      - key: POSTGRES_PASSWORD
+        fromDatabase:
+          name: filedroprr-db
+          property: password
+
+databases:
+  - name: filedroprr-db
+    plan: free
+    databaseName: filedroprr
+    user: filedroprr

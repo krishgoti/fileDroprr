@@ -12,6 +12,17 @@ const rawWsUrl = (import.meta.env.VITE_WS_URL ?? '').trim().replace(/\/+$/, '');
 
 export const BACKEND_BASE_URL = rawBackendUrl;
 
+export function isExternalBackend(): boolean {
+  return Boolean(rawBackendUrl || rawWsUrl);
+}
+
+export function isLocalFrontendHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const h = window.location.hostname;
+  return h === 'localhost' || h === '127.0.0.1' || h === '[::1]'
+    || /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[0-1])\./.test(h);
+}
+
 export function apiUrl(path: string): string {
   const normalized = path.startsWith('/') ? path : `/${path}`;
   return rawBackendUrl ? `${rawBackendUrl}${normalized}` : normalized;

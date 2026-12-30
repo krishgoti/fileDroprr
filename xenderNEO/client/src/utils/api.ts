@@ -1,6 +1,10 @@
 import type { EventSeverity, SecurityEvent, TransferRecord, TrustedDevice } from '../types/protocol.ts';
 import { apiUrl } from './endpoints.ts';
 
+const DEFAULT_PUBLIC_STUN: RTCIceServer[] = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+];
+
 export interface IceConfigResponse {
   iceServers: RTCIceServer[];
   mode: 'stun+turn' | 'stun-only' | 'lan-only';
@@ -73,9 +77,13 @@ export const BackendApi = {
     try {
       const res = await fetch(apiUrl('/api/ice-servers'));
       if (!res.ok) throw new Error('ICE config unavailable');
-      return (await res.json()) as IceConfigResponse;
+      const cfg = (await res.json()) as IceConfigResponse;
+      if (!Array.isArray(cfg.iceServers) || cfg.iceServers.length === 0) {
+        return { ...cfg, iceServers: DEFAULT_PUBLIC_STUN, mode: 'stun-only' };
+      }
+      return cfg;
     } catch {
-      return { iceServers: [], mode: 'lan-only', turnConfigured: false, ttlSeconds: 0, expiresAt: 0 };
+      return { iceServers: DEFAULT_PUBLIC_STUN, mode: 'stun-only', turnConfigured: false, ttlSeconds: 0, expiresAt: 0 };
     }
   },
   async networkInfo(): Promise<{ port: number; primaryIp: string | null }> {

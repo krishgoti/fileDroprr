@@ -28,6 +28,7 @@ import { createIndexedReceiveWriter, type IndexedMemoryWriter } from './transfer
 import { samplePeerStats, type PeerStatsSnapshot } from './transfer/webrtcStats.ts';
 import { downloadFileTurboStream, getTurboDownloadUrl, uploadFileTurbo } from './utils/turbo.ts';
 import { BackendApi, type IceConfigResponse } from './utils/api.ts';
+import { isExternalBackend, isLocalFrontendHost } from './utils/endpoints.ts';
 import { SignalingClient } from './utils/signaling.ts';
 import { LocalStore, detectDeviceProfile, getOrCreateDeviceId } from './utils/storage.ts';
 import type { ActiveQueueItem, AppSettings, AppView, EventSeverity, FileCollection, FileMeta, IncomingInvite, IndexedFileRecord, PeerDevice, SecurityEvent, TransferFileResult, TransferProgress, TransferRecord, TrustedDevice, WebRtcSignalPayload } from './types/protocol.ts';
@@ -50,7 +51,7 @@ export default function App() {
     deviceName: detectDeviceProfile().defaultName,
     chunkSize: DEFAULT_CHUNK_SIZE,
     adaptiveChunks: true,
-    transferMode: 'turbo',
+    transferMode: isExternalBackend() ? 'webrtc' : 'turbo',
     requireConsent: true,
     autoVerify: true,
     autoDownload: false,
@@ -211,7 +212,9 @@ export default function App() {
       setSettings((prev) => ({
         deviceName: nextName, chunkSize: Number(saved.chunkSize) || prev.chunkSize,
         adaptiveChunks: saved.adaptiveChunks !== false,
-        transferMode: saved.transferMode === 'webrtc' ? 'webrtc' : 'turbo',
+        transferMode: saved.transferMode === 'webrtc' || saved.transferMode === 'turbo'
+          ? saved.transferMode
+          : (isExternalBackend() ? 'webrtc' : 'turbo'),
         requireConsent: saved.requireConsent !== false, autoVerify: saved.autoVerify !== false, autoDownload: Boolean(saved.autoDownload),
       }));
       if (signalingRef.current?.connected) registerSelf(nextName);
@@ -297,12 +300,14 @@ export default function App() {
 
   useEffect(() => {
     void refreshIceConfig();
-    BackendApi.networkInfo().then((d) => {
-      if (d.primaryIp) {
-        const proto = window.location.protocol === 'https:' ? 'https:' : 'http:';
-        setLanUrl(`${proto}//${d.primaryIp}:${window.location.port || String(d.port || 5173)}`);
-      }
-    }).catch(() => {});
+    if (!isExternalBackend() && isLocalFrontendHost()) {
+      BackendApi.networkInfo().then((d) => {
+        if (d.primaryIp) {
+          const proto = window.location.protocol === 'https:' ? 'https:' : 'http:';
+          setLanUrl(`${proto}//${d.primaryIp}:${window.location.port || String(d.port || 5173)}`);
+        }
+      }).catch(() => {});
+    }
   }, [refreshIceConfig]);
 
   useEffect(() => {

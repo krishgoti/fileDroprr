@@ -34,11 +34,11 @@ export default function SettingsView({ theme, onToggleTheme, settings, onUpdateS
         <div className="flex items-center justify-between gap-4">
           <div>
             <p className="text-sm font-medium neo-text">Transfer Speed Mode</p>
-            <p className="text-xs neo-subtle">Turbo Wi-Fi uses fast direct TCP streaming (no files saved on server).</p>
+            <p className="text-xs neo-subtle">Use Standard Direct (WebRTC) on cloud deploys for fastest peer-to-peer transfers. Turbo Wi-Fi streams through the server (best on local LAN).</p>
           </div>
           <select value={settings.transferMode} onChange={(e) => onUpdateSetting('transferMode', e.target.value as 'turbo' | 'webrtc')} className="neo-input px-3 py-2 rounded-xl text-xs font-medium">
-            <option value="turbo">Turbo Wi-Fi (Fastest · 40+ MB/s)</option>
-            <option value="webrtc">Standard Direct (WebRTC)</option>
+            <option value="webrtc">Standard Direct (WebRTC · Best on Internet)</option>
+            <option value="turbo">Turbo Wi-Fi (Best on Local LAN)</option>
           </select>
         </div>
         <div className="flex items-center justify-between gap-4">

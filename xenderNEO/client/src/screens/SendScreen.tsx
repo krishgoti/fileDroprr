@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, Clock, Copy, File as FileIcon, FolderOpen, Loader2, QrCode as QrIcon, RefreshCw, ShieldCheck, Smartphone, Upload, Users, X } from 'lucide-react';
 import QrCode from '../components/QrCode.tsx';
+import { isExternalBackend } from '../utils/endpoints.ts';
 import { formatBytes, formatPairingCode, formatSpeed, sanitizeFilename } from '../utils/crypto.ts';
 import type { RoomReceiverState } from '../transfer/roomManager.ts';
 import type { FileMeta, PeerDevice } from '../types/protocol.ts';
@@ -145,7 +146,7 @@ export default function SendScreen({
                 </div>
                 <div className="flex flex-col items-center gap-3">
                   <QrCode value={qrValue} size={172} />
-                  <p className="inline-flex items-center gap-1.5 text-[11px] neo-subtle text-center"><QrIcon className="w-3.5 h-3.5 text-neo-blue" />Scan with phone camera (same Wi-Fi)</p>
+                  <p className="inline-flex items-center gap-1.5 text-[11px] neo-subtle text-center"><QrIcon className="w-3.5 h-3.5 text-neo-blue" />{isExternalBackend() ? 'Scan with phone camera' : 'Scan with phone camera (same Wi-Fi)'}</p>
                   <p className="text-[11px] font-mono neo-subtle break-all text-center max-w-[230px]">{shareBaseUrl}</p>
                 </div>
               </div>

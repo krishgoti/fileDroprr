@@ -79,7 +79,7 @@ export class SignalingClient {
         this.detachAndCloseWs(ws);
         void this.startHttpFallback();
       }
-    }, 2500);
+    }, 6000);
 
     ws.onopen = () => {
       if (this.ws !== ws) return;
@@ -207,7 +207,7 @@ export class SignalingClient {
     }, delay);
   }
 
-  private waitForOpen(timeoutMs = 5500): Promise<boolean> {
+  private waitForOpen(timeoutMs = 8000): Promise<boolean> {
     if (this.connected) return Promise.resolve(true);
     if (this.transport === 'none' && (!this.ws || this.ws.readyState >= WebSocket.CLOSING)) {
       this.connect();
@@ -254,7 +254,7 @@ export class SignalingClient {
 
   async request<T = unknown>(type: string, payload?: unknown, timeoutMs = 8000): Promise<WsAck<T>> {
     if (!this.connected) {
-      const opened = await this.waitForOpen(5500);
+      const opened = await this.waitForOpen(8000);
       if (!opened) {
         return { ok: false, error: 'Unable to connect right now. Make sure both devices are on the same Wi-Fi and try again.' };
       }

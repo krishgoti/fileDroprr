@@ -23,12 +23,19 @@ public record AppProperties(
         String turnUrls,
         String turnSharedSecret,
         long turnTtlSeconds,
-        String adminApiKey
+        String adminApiKey,
+        String turnUsername,
+        String turnCredential
 ) {
     public AppProperties {
         if (maxBatchSizeBytes <= 0) maxBatchSizeBytes = Math.max(maxFileSizeBytes, 5L * 1024 * 1024 * 1024);
         if (maxConcurrentTurboStreams <= 0) maxConcurrentTurboStreams = 16;
         if (maxHttpSignalClients <= 0) maxHttpSignalClients = 500;
+    }
+
+    public boolean hasStaticTurnCredentials() {
+        return turnUsername != null && !turnUsername.isBlank()
+                && turnCredential != null && !turnCredential.isBlank();
     }
 
     public List<String> parsedAllowedOrigins() {

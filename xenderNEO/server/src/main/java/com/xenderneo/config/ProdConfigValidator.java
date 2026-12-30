@@ -46,8 +46,17 @@ public class ProdConfigValidator {
 
         if (props.parsedTurnUrls().isEmpty()) {
             log.warn("TURN relay is not configured (XENDERNEO_TURN_URLS is empty). Cross-network transfers behind symmetric NAT may fail.");
-        } else {
+        } else if (props.turnSharedSecret() != null && !props.turnSharedSecret().isBlank()) {
             requireStrongSecret("XENDERNEO_TURN_SHARED_SECRET", props.turnSharedSecret());
+        } else if (props.hasStaticTurnCredentials()) {
+            if (props.turnUsername().contains("REPLACE_WITH_") || props.turnCredential().contains("REPLACE_WITH_")) {
+                throw new IllegalStateException(
+                        "Production startup blocked: XENDERNEO_TURN_USERNAME / XENDERNEO_TURN_CREDENTIAL must not be placeholders.");
+            }
+        } else {
+            throw new IllegalStateException(
+                    "Production startup blocked: XENDERNEO_TURN_URLS requires either XENDERNEO_TURN_SHARED_SECRET "
+                            + "or both XENDERNEO_TURN_USERNAME and XENDERNEO_TURN_CREDENTIAL.");
         }
     }
 

@@ -17,7 +17,11 @@ import static org.junit.jupiter.api.Assertions.*;
 class IceConfigServiceTest {
 
     private AppProperties props(String stun, String turn, String secret, long ttl) {
-        return new AppProperties(900, 500, 200, 2147483648L, 5368709120L, 16, 500, 131072, true, false, "", 5173, stun, turn, secret, ttl, "");
+        return props(stun, turn, secret, ttl, "", "");
+    }
+
+    private AppProperties props(String stun, String turn, String secret, long ttl, String username, String credential) {
+        return new AppProperties(900, 500, 200, 2147483648L, 5368709120L, 16, 500, 131072, true, false, "", 5173, stun, turn, secret, ttl, "", username, credential);
     }
 
     @Test
@@ -62,5 +66,31 @@ class IceConfigServiceTest {
         var lanOnly = new IceConfigService(props("", "", "", 600)).buildClientIceConfig();
         assertEquals("lan-only", lanOnly.get("mode"));
         assertEquals(false, lanOnly.get("turnConfigured"));
+
+        var partialStatic = new IceConfigService(props("stun:stun.l.google.com:19302", "turn:global.relay.metered.ca:80", "", 600, "only-user", ""))
+                .buildClientIceConfig();
+        assertEquals("stun-only", partialStatic.get("mode"));
+        assertEquals(false, partialStatic.get("turnConfigured"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void supportsStaticTurnCredentialsForManagedRelays() {
+        IceConfigService svc = new IceConfigService(props(
+                "stun:stun.relay.metered.ca:80",
+                "turn:global.relay.metered.ca:80,turns:global.relay.metered.ca:443?transport=tcp",
+                "",
+                600,
+                "relay-user",
+                "relay-pass"
+        ));
+        Map<String, Object> cfg = svc.buildClientIceConfig();
+        assertEquals("stun+turn", cfg.get("mode"));
+        assertEquals(true, cfg.get("turnConfigured"));
+        assertEquals(0L, cfg.get("ttlSeconds"));
+        List<Map<String, Object>> servers = (List<Map<String, Object>>) cfg.get("iceServers");
+        assertEquals(2, servers.size());
+        assertEquals("relay-user", servers.get(1).get("username"));
+        assertEquals("relay-pass", servers.get(1).get("credential"));
     }
 }

@@ -47,6 +47,8 @@ xenderneo:
   stun-urls: ${XENDERNEO_STUN_URLS:stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}
   turn-urls: ${XENDERNEO_TURN_URLS:}
   turn-shared-secret: ${XENDERNEO_TURN_SHARED_SECRET:}
+  turn-username: ${XENDERNEO_TURN_USERNAME:}
+  turn-credential: ${XENDERNEO_TURN_CREDENTIAL:}
   turn-ttl-seconds: ${XENDERNEO_TURN_TTL_SECONDS:600}
   # Admin key required for reading contact submissions (fail-closed when empty!)
   admin-api-key: ${XENDERNEO_ADMIN_API_KEY:}

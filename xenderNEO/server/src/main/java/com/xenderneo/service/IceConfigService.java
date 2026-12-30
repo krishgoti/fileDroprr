@@ -38,17 +38,25 @@ public class IceConfigService {
                 .filter(u -> u.startsWith("turn:") || u.startsWith("turns:"))
                 .toList();
         String secret = props.turnSharedSecret();
-        boolean turnConfigured = !turnUrls.isEmpty() && secret != null && !secret.isBlank();
+        boolean ephemeralTurn = !turnUrls.isEmpty() && secret != null && !secret.isBlank();
+        boolean staticTurn = !turnUrls.isEmpty() && !ephemeralTurn && props.hasStaticTurnCredentials();
+        boolean turnConfigured = ephemeralTurn || staticTurn;
         long ttl = Math.max(60L, Math.min(props.turnTtlSeconds(), 3600L));
         long expiresAtEpochSec = Instant.now().getEpochSecond() + ttl;
 
-        if (turnConfigured) {
+        if (ephemeralTurn) {
             String username = generateTurnUsername(expiresAtEpochSec);
             String credential = computeTurnCredential(username, secret);
             Map<String, Object> turnEntry = new LinkedHashMap<>();
             turnEntry.put("urls", turnUrls);
             turnEntry.put("username", username);
             turnEntry.put("credential", credential);
+            iceServers.add(turnEntry);
+        } else if (staticTurn) {
+            Map<String, Object> turnEntry = new LinkedHashMap<>();
+            turnEntry.put("urls", turnUrls);
+            turnEntry.put("username", props.turnUsername().trim());
+            turnEntry.put("credential", props.turnCredential().trim());
             iceServers.add(turnEntry);
         }
 
@@ -57,8 +65,8 @@ public class IceConfigService {
         response.put("iceServers", iceServers);
         response.put("mode", mode);
         response.put("turnConfigured", turnConfigured);
-        response.put("ttlSeconds", turnConfigured ? ttl : 0L);
-        response.put("expiresAt", turnConfigured ? expiresAtEpochSec * 1000L : 0L);
+        response.put("ttlSeconds", ephemeralTurn ? ttl : 0L);
+        response.put("expiresAt", ephemeralTurn ? expiresAtEpochSec * 1000L : 0L);
         return response;
     }
 

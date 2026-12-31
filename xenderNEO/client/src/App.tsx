@@ -26,7 +26,7 @@ import { RoomReceiverRegistry, type RoomReceiverState } from './transfer/roomMan
 import type { TransferLifecycleState } from './transfer/transferState.ts';
 import { createIndexedReceiveWriter, type IndexedMemoryWriter } from './transfer/streamWriter.ts';
 import { samplePeerStats, type PeerStatsSnapshot } from './transfer/webrtcStats.ts';
-import { downloadFileTurboStream, getTurboDownloadUrl, uploadFileTurbo } from './utils/turbo.ts';
+import { downloadFileTurboStream, getTurboStreamStatus, requestTurboDownloadUrl, uploadFileTurbo } from './utils/turbo.ts';
 import { BackendApi, type IceConfigResponse } from './utils/api.ts';
 import { isExternalBackend, isLocalFrontendHost } from './utils/endpoints.ts';
 import { SignalingClient } from './utils/signaling.ts';
@@ -45,6 +45,7 @@ const NAV_ITEMS: NavItem[] = [
 
 export default function App() {
   const [view, setView] = useState<AppView>('home');
+  const [connectPcReturnView, setConnectPcReturnView] = useState<'home' | 'devices'>('home');
   const [role, setRole] = useState<'sender' | 'receiver' | null>(null);
   const [theme, setTheme] = useState<'dark' | 'light'>('light');
   const [settings, setSettings] = useState<AppSettings>({
@@ -107,6 +108,7 @@ export default function App() {
   const roomRegistryRef = useRef(new RoomReceiverRegistry(3));
   const roomModeRef = useRef(false);
   const activeRoomReceiverIdRef = useRef<string | null>(null);
+  const pendingResumeRef = useRef<ResumeManifest | null>(null);
   useEffect(() => { roomModeRef.current = roomMode; }, [roomMode]);
 
   const [initialCode, setInitialCode] = useState('');
@@ -155,12 +157,12 @@ export default function App() {
     pendingIdbChunks: Array<{ idx: number; payload: Uint8Array }>;
     persistEnabled: boolean; retryBudget: RetryBudget; lastAckAt: number; chunksSinceAck: number;
     bitmap: ChunkBitmap | null; chunkSize: number; receivedBytes: number; totalChunks: number;
-    verifyMode: 'full' | 'sampled' | 'none'; startedAt: number; lastUiAt: number; active: boolean;
+    verifyMode: 'full' | 'sampled' | 'none'; startedAt: number; lastUiAt: number; active: boolean; finalized?: boolean;
   }>({
     transferId: '', fileId: null, writer: null, earlyChunks: [], pendingIdbChunks: [],
     persistEnabled: false, retryBudget: new RetryBudget(3), lastAckAt: 0, chunksSinceAck: 0,
     bitmap: null, chunkSize: DEFAULT_CHUNK_SIZE, receivedBytes: 0, totalChunks: 0, verifyMode: 'full',
-    startedAt: 0, lastUiAt: 0, active: false,
+    startedAt: 0, lastUiAt: 0, active: false, finalized: false,
   });
 
   const showToast = useCallback((msg: string) => {
@@ -202,6 +204,13 @@ export default function App() {
     }).then((r) => { if (r.ok && r.data?.devices) setNearbyDevices(r.data.devices); });
   }, []);
 
+  const refreshIceConfig = useCallback(async (): Promise<IceConfigResponse> => {
+    const cfg = await BackendApi.iceServers(deviceIdRef.current);
+    setIceConfig(cfg);
+    iceConfigRef.current = cfg;
+    return cfg;
+  }, []);
+
   useEffect(() => {
     LocalStore.getAllSettings().then((saved) => {
       if (saved.theme === 'light' || saved.theme === 'dark') {
@@ -219,13 +228,18 @@ export default function App() {
       }));
       if (signalingRef.current?.connected) registerSelf(nextName);
     }).catch(() => {});
-    void BackendApi.ensureDeviceAuth(deviceIdRef.current, {
-      name: settingsRef.current.deviceName,
-      deviceType: deviceProfileRef.current.deviceType,
-      platform: deviceProfileRef.current.platform,
-    }).then(() => refreshLocalData());
-    void ResumeStore.pruneExpiredManifests().then(() => refreshLocalData());
-  }, [refreshLocalData, registerSelf]);
+    void Promise.all([
+      BackendApi.ensureDeviceAuth(deviceIdRef.current, {
+        name: settingsRef.current.deviceName,
+        deviceType: deviceProfileRef.current.deviceType,
+        platform: deviceProfileRef.current.platform,
+      }),
+      ResumeStore.pruneExpiredManifests(),
+    ]).then(() => {
+      void refreshLocalData();
+      void refreshIceConfig();
+    });
+  }, [refreshIceConfig, refreshLocalData, registerSelf]);
 
   useEffect(() => { document.documentElement.setAttribute('data-theme', theme); }, [theme]);
 
@@ -244,13 +258,6 @@ export default function App() {
     for (const url of downloadUrlsRef.current) URL.revokeObjectURL(url);
     downloadUrlsRef.current = [];
     for (const fn of opfsCleanupsRef.current.splice(0)) void fn();
-  }, []);
-
-  const refreshIceConfig = useCallback(async (): Promise<IceConfigResponse> => {
-    const cfg = await BackendApi.iceServers();
-    setIceConfig(cfg);
-    iceConfigRef.current = cfg;
-    return cfg;
   }, []);
 
   const stopStatsPolling = useCallback(() => {
@@ -294,12 +301,11 @@ export default function App() {
       transferId: '', fileId: null, writer: null, earlyChunks: [], pendingIdbChunks: [],
       persistEnabled: false, retryBudget: new RetryBudget(3), lastAckAt: 0, chunksSinceAck: 0,
       bitmap: null, chunkSize: DEFAULT_CHUNK_SIZE, receivedBytes: 0, totalChunks: 0, verifyMode: 'full',
-      startedAt: 0, lastUiAt: 0, active: false,
+      startedAt: 0, lastUiAt: 0, active: false, finalized: true,
     };
   }, []);
 
   useEffect(() => {
-    void refreshIceConfig();
     if (!isExternalBackend() && isLocalFrontendHost()) {
       BackendApi.networkInfo().then((d) => {
         if (d.primaryIp) {
@@ -308,7 +314,7 @@ export default function App() {
         }
       }).catch(() => {});
     }
-  }, [refreshIceConfig]);
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -408,6 +414,9 @@ export default function App() {
         } catch (err) {
           const message = err instanceof Error ? err.message : 'Transfer interrupted.';
           if (message !== 'Transfer cancelled.') {
+            if (settingsRef.current.transferMode === 'turbo' && channel.readyState === 'open') {
+              try { sendControlMessage(channel, { type: 'turbo-failed', message }); } catch { /* ignore */ }
+            }
             setSendError(message); setSendStatus('error'); setTransferLifecycle('INTERRUPTED'); setView('send');
             logEvent('transfer-error', 'Transfer failed', message, 'error');
           }
@@ -516,19 +525,10 @@ export default function App() {
     };
     channel.onclose = () => {
       setHasOpenChannel(false);
-      const buf = receiveBufferRef.current;
-      if (buf.active && buf.transferId && buf.bitmap) {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
         setTransferLifecycle('INTERRUPTED');
-        void ResumeStore.saveChunkBatch(buf.transferId, buf.pendingIdbChunks.splice(0)).then(async () => {
-          const m = await ResumeStore.loadManifest(buf.transferId);
-          if (m) {
-            await ResumeStore.saveManifest({
-              ...m, state: 'INTERRUPTED', bitmapBase64: buf.bitmap?.toBase64() || m.bitmapBase64,
-              bytesConfirmed: buf.receivedBytes, updatedAt: Date.now(),
-            });
-            refreshLocalData();
-          }
-        });
       }
     };
   }, [closePeerConnection, logEvent, refreshLocalData]);
@@ -627,15 +627,20 @@ export default function App() {
         // Sender sends live turbo-progress updates right away; switch to transfer view cleanly
         setView('transfer');
         if (meta.size > DIRECT_DISK_THRESHOLD) {
-          const dlUrl = getTurboDownloadUrl(code, meta, token);
-          const a = document.createElement('a');
-          a.href = dlUrl;
-          a.download = sanitizeFilename(meta.name);
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          showToast(`Turbo downloading ${meta.name} straight to Downloads`);
-          // Sender will emit turbo-complete when upload finishes
+          try {
+            const dlUrl = await requestTurboDownloadUrl(code, meta, token);
+            const a = document.createElement('a');
+            a.href = dlUrl;
+            a.download = sanitizeFilename(meta.name);
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            showToast(`Turbo downloading ${meta.name} straight to Downloads`);
+          } catch (err) {
+            setReceiveError(err instanceof Error ? err.message : 'Could not start Turbo download.');
+            setReceiveState('error');
+            setView('receive');
+          }
           return;
         }
 
@@ -701,12 +706,35 @@ export default function App() {
         setProgress(next);
         setActiveQueue((q) => q.map((x) => x.id === next.fileId ? { ...x, ...next, status: 'transferring' } : x));
       } else if (msg.type === 'turbo-complete') {
-        // Direct-to-Downloads streaming (> 150 MB): honest status — browser owns file so JS cannot re-hash it
+        // Direct-to-Downloads streaming (> 150 MB): verify exact delivered byte count from server stream outcome
         const meta = incomingMetaRef.current;
         if (!meta || batchResultsRef.current.some((r) => r.metadata.id === meta.id)) return;
         const durationSec = Number(msg.durationSec || 0);
         const expectedHash = String(msg.sha256 || meta.sha256 || '').toLowerCase();
         const isLast = msg.isLastInBatch !== false;
+        const streamOutcome = await getTurboStreamStatus(pairingCodeRef.current, meta.id, turboTokenRef.current);
+        const downloadFailed = streamOutcome !== null && (
+          streamOutcome.state === 'FAILED'
+          || streamOutcome.state === 'CANCELLED'
+          || streamOutcome.state === 'EXPIRED'
+          || (streamOutcome.state === 'COMPLETED' && streamOutcome.expectedSize > 0 && streamOutcome.downloadedBytes !== streamOutcome.expectedSize)
+        );
+        if (downloadFailed) {
+          const reason = streamOutcome.reason || `Download incomplete (${streamOutcome.downloadedBytes}/${streamOutcome.expectedSize} bytes).`;
+          try {
+            await LocalStore.saveTransfer({ id: `rx-${meta.id}`, name: sanitizeFilename(meta.name), size: meta.size, direction: 'received', status: 'failed', verified: false, verifyStatus: 'mismatch', expectedHash, actualHash: '', durationSec });
+            await BackendApi.saveTransfer(deviceIdRef.current, { id: `rx-${meta.id}`, fileId: meta.id, sessionCode: pairingCodeRef.current, name: sanitizeFilename(meta.name), size: meta.size, type: meta.type, direction: 'received', peerDeviceId: connectedPeerRef.current?.deviceId, status: 'failed', expectedHash, actualHash: '', verified: false, durationSec });
+            await logEvent('transfer-error', 'Direct download failed', `${sanitizeFilename(meta.name)}: ${reason}`, 'error');
+            refreshLocalData();
+          } catch { /* ignore */ }
+          try { sendControlMessage(channel, { type: 'verify-result', fileId: meta.id, actualHash: '', verified: false, verifyStatus: 'mismatch', durationSec, isLastInBatch: isLast }); } catch { /* ignore */ }
+          setActiveQueue([]);
+          setTransferLifecycle('FAILED');
+          setReceiveError(reason);
+          setReceiveState('error');
+          setView('receive');
+          return;
+        }
         try {
           await LocalStore.saveTransfer({ id: `rx-${meta.id}`, name: sanitizeFilename(meta.name), size: meta.size, direction: 'received', status: 'completed', verified: false, verifyStatus: 'unverified', expectedHash, actualHash: '', durationSec });
           await BackendApi.saveTransfer(deviceIdRef.current, { id: `rx-${meta.id}`, fileId: meta.id, sessionCode: pairingCodeRef.current, name: sanitizeFilename(meta.name), size: meta.size, type: meta.type, direction: 'received', peerDeviceId: connectedPeerRef.current?.deviceId, status: 'completed', expectedHash, actualHash: '', verified: false, durationSec });
@@ -717,13 +745,28 @@ export default function App() {
         batchResultsRef.current.push({ metadata: meta, expectedHash, actualHash: '', verified: false, verifyStatus: 'unverified', durationSec, downloadUrl: '' });
         setActiveQueue((q) => q.map((x) => x.id === meta.id ? { ...x, status: 'completed', percent: 100 } : x));
         if (isLast) { setBatchResults([...batchResultsRef.current]); setActiveQueue([]); setView('complete'); }
+      } else if (msg.type === 'turbo-failed') {
+        setIsVerifying(false);
+        setActiveQueue([]);
+        setTransferLifecycle('FAILED');
+        setReceiveError(String(msg.message || 'Sender failed to upload the file.'));
+        setReceiveState('error');
+        setView('receive');
       } else if (msg.type === 'transfer-start') {
         const meta = msg.metadata as FileMeta;
         const vMode: 'full' | 'sampled' | 'none' = (msg.verifyMode === 'sampled' || msg.verifyMode === 'none') ? msg.verifyMode : 'full';
-        const chunkSize = Number(msg.chunkSize || DEFAULT_CHUNK_SIZE);
-        const totalChunks = Number(msg.totalChunks || Math.ceil(meta.size / chunkSize));
+        const rawChunkSize = Number(msg.chunkSize || DEFAULT_CHUNK_SIZE);
+        const chunkSize = Number.isFinite(rawChunkSize) && rawChunkSize >= 16 * 1024 && rawChunkSize <= 1024 * 1024 ? Math.floor(rawChunkSize) : DEFAULT_CHUNK_SIZE;
+        const expectedChunks = Math.ceil(Math.max(0, meta.size) / chunkSize);
+        const rawTotalChunks = Number(msg.totalChunks || expectedChunks);
+        const totalChunks = rawTotalChunks === expectedChunks && rawTotalChunks >= 0 && rawTotalChunks <= 200_000 ? rawTotalChunks : expectedChunks;
         const transferId = String(msg.transferId || `txr-${meta.id}`);
-        setIncomingMeta(meta); setTransferLifecycle('TRANSFERRING');
+        const resumeMatch = pendingResumeRef.current && (pendingResumeRef.current.transferId === transferId || pendingResumeRef.current.fileId === meta.id)
+          ? pendingResumeRef.current
+          : null;
+        pendingResumeRef.current = null;
+
+        setIncomingMeta(meta); setTransferLifecycle(resumeMatch ? 'RESUMING' : 'TRANSFERRING');
         setProgress({ transferredBytes: 0, totalBytes: meta.size, percent: 0, speedBps: 0, etaSec: 0, connectionLabel: peerStatsRef.current?.connectionLabel });
         // Mark active SYNCHRONOUSLY so binary chunks arriving during OPFS/IDB init are queued, never dropped!
         const nextBuf = {
@@ -733,7 +776,7 @@ export default function App() {
           persistEnabled: false, retryBudget: new RetryBudget(3), lastAckAt: performance.now(), chunksSinceAck: 0,
           bitmap: new ChunkBitmap(totalChunks),
           chunkSize, receivedBytes: 0, totalChunks, verifyMode: vMode,
-          startedAt: performance.now(), lastUiAt: 0, active: true,
+          startedAt: performance.now(), lastUiAt: 0, active: true, finalized: false,
         };
         receiveBufferRef.current = nextBuf;
         setActiveQueue((prev) => prev.some((x) => x.id === meta.id) ? prev : [...prev, { id: meta.id, name: meta.name, size: meta.size, direction: 'received', status: 'transferring', percent: 0, totalChunks }]);
@@ -741,13 +784,39 @@ export default function App() {
           createIndexedReceiveWriter(meta.id, meta.type || 'application/octet-stream', meta.size),
           ResumeStore.canPersistBytes(meta.size),
         ]).then(async ([writer, canPersist]) => {
-          if (receiveBufferRef.current !== nextBuf) { void writer.abort(); return; }
+          if (receiveBufferRef.current !== nextBuf || nextBuf.finalized) { void writer.abort(); return; }
           nextBuf.writer = writer;
           nextBuf.persistEnabled = canPersist && meta.size <= 512 * 1024 * 1024;
           for (const ec of nextBuf.earlyChunks.splice(0)) {
             void writer.writeChunk(ec.idx, ec.payload, nextBuf.chunkSize);
             if (nextBuf.persistEnabled) nextBuf.pendingIdbChunks.push(ec);
           }
+
+          // Cross-reconnect resume: replay persisted chunks from IndexedDB and request ONLY missing ranges
+          if (resumeMatch && nextBuf.bitmap && resumeMatch.chunkSize === nextBuf.chunkSize && resumeMatch.totalChunks === totalChunks) {
+            const replayed = await ResumeStore.replayChunksToWriter(
+              resumeMatch.transferId,
+              totalChunks,
+              (idx, payload) => writer.writeChunk(idx, payload, nextBuf.chunkSize),
+            );
+            if (replayed.bitmap.receivedCount > 0 && receiveBufferRef.current === nextBuf && !nextBuf.finalized) {
+              for (let i = 0; i < totalChunks; i += 1) {
+                if (replayed.bitmap.has(i) && nextBuf.bitmap.mark(i)) {
+                  nextBuf.receivedBytes += Math.min(nextBuf.chunkSize, Math.max(0, meta.size - i * nextBuf.chunkSize));
+                }
+              }
+              if (!nextBuf.bitmap.isComplete() && channel.readyState === 'open') {
+                const missingRanges = encodeChunkRanges(nextBuf.bitmap.getAllMissingIndices());
+                try {
+                  sendControlMessage(channel, {
+                    type: 'resume-request', transferId, fileId: meta.id,
+                    chunkSize: nextBuf.chunkSize, totalChunks, missingRanges,
+                  });
+                } catch { /* ignore */ }
+              }
+            }
+          }
+
           await ResumeStore.saveManifest({
             transferId, sessionCode: pairingCodeRef.current, role: 'receiver',
             fileId: meta.id, fileName: sanitizeFilename(meta.name), relativePath: meta.relativePath || meta.name,
@@ -797,6 +866,7 @@ export default function App() {
 
         setIsVerifying(true); setTransferLifecycle('VERIFYING');
         buf.active = false;
+        buf.finalized = true;
         // Wait briefly if OPFS writer is still finishing init for tiny single-chunk files
         if (!buf.writer && buf.earlyChunks.length > 0) {
           const fallbackWriter = await createIndexedReceiveWriter(buf.fileId || 'file', incomingMetaRef.current?.type || 'application/octet-stream', incomingMetaRef.current?.size || 0, false);
@@ -821,11 +891,15 @@ export default function App() {
           verified = blob.size === expectedBytes && actualHash === expectedHash;
           verifyStatus = verified ? 'verified' : 'mismatch';
         }
-        const downloadUrl = URL.createObjectURL(blob); downloadUrlsRef.current.push(downloadUrl);
+        const recordStatus = verifyStatus === 'mismatch' ? 'failed' : 'completed';
+        const downloadUrl = verifyStatus === 'mismatch' ? '' : URL.createObjectURL(blob);
+        if (downloadUrl) downloadUrlsRef.current.push(downloadUrl);
         try {
-          await LocalStore.saveFile({ id: meta.id || safeRandomId(), name: sanitizeFilename(meta.name), relativePath: meta.relativePath || meta.name, size: blob.size, type: meta.type, sha256: actualHash, verified, sourceDevice: connectedPeerRef.current?.name || 'Paired Peer', direction: 'received', blob });
-          await LocalStore.saveTransfer({ id: `rx-${meta.id}`, name: sanitizeFilename(meta.name), size: blob.size, direction: 'received', status: 'completed', verified, verifyStatus, expectedHash, actualHash, durationSec });
-          await BackendApi.saveTransfer(deviceIdRef.current, { id: `rx-${meta.id}`, fileId: meta.id, sessionCode: pairingCodeRef.current, name: sanitizeFilename(meta.name), size: blob.size, type: meta.type, direction: 'received', peerDeviceId: connectedPeerRef.current?.deviceId, status: 'completed', expectedHash, actualHash, verified, durationSec });
+          if (verifyStatus !== 'mismatch') {
+            await LocalStore.saveFile({ id: meta.id || safeRandomId(), name: sanitizeFilename(meta.name), relativePath: meta.relativePath || meta.name, size: blob.size, type: meta.type, sha256: actualHash, verified, sourceDevice: connectedPeerRef.current?.name || 'Paired Peer', direction: 'received', blob });
+          }
+          await LocalStore.saveTransfer({ id: `rx-${meta.id}`, name: sanitizeFilename(meta.name), size: blob.size, direction: 'received', status: recordStatus, verified, verifyStatus, expectedHash, actualHash, durationSec });
+          await BackendApi.saveTransfer(deviceIdRef.current, { id: `rx-${meta.id}`, fileId: meta.id, sessionCode: pairingCodeRef.current, name: sanitizeFilename(meta.name), size: blob.size, type: meta.type, direction: 'received', peerDeviceId: connectedPeerRef.current?.deviceId, status: recordStatus, expectedHash, actualHash, verified, durationSec });
           await logEvent(
             verifyStatus === 'verified' ? 'verify-ok' : verifyStatus === 'unverified' ? 'verify-skipped' : 'verify-fail',
             verifyStatus === 'verified' ? 'Received file verified' : verifyStatus === 'unverified' ? 'Received file (hash skipped)' : 'Received file integrity FAILED',
@@ -838,12 +912,12 @@ export default function App() {
         if (buf.transferId && verifyStatus === 'verified') {
           void ResumeStore.deleteTransferState(buf.transferId);
         }
-        if (settingsRef.current.autoDownload && verifyStatus !== 'mismatch') {
+        if (settingsRef.current.autoDownload && verifyStatus !== 'mismatch' && downloadUrl) {
           const a = document.createElement('a'); a.href = downloadUrl; a.download = sanitizeFilename(meta.name); document.body.appendChild(a); a.click(); document.body.removeChild(a);
         }
         try { sendControlMessage(channel, { type: 'verify-result', fileId: meta.id, actualHash, verified, verifyStatus, durationSec, isLastInBatch: isLast }); } catch { /* ignore */ }
         batchResultsRef.current.push({ metadata: meta, expectedHash, actualHash, verified, verifyStatus, durationSec, downloadUrl });
-        setActiveQueue((q) => q.map((x) => x.id === meta.id ? { ...x, status: 'completed', percent: 100 } : x));
+        setActiveQueue((q) => q.map((x) => x.id === meta.id ? { ...x, status: recordStatus, percent: verifyStatus === 'mismatch' ? x.percent : 100 } : x));
         setIsVerifying(false);
         if (isLast) { setTransferLifecycle(verifyStatus === 'mismatch' ? 'FAILED' : 'COMPLETED'); setBatchResults([...batchResultsRef.current]); setActiveQueue([]); setView('complete'); }
       } else if (msg.type === 'transfer-cancel') {
@@ -1018,10 +1092,13 @@ export default function App() {
       } else if (fromRole === 'sender') {
         if (signal.type === 'offer') {
           setReceiveState('connecting'); setTransferLifecycle('CONNECTING'); closePeerConnection();
+          const freshIce = (iceConfigRef.current.expiresAt && iceConfigRef.current.expiresAt < Date.now() + 60_000)
+            ? await refreshIceConfig()
+            : iceConfigRef.current;
           const pc = createPeerConnection(
             (candidate) => client.emit('room-signal', { signal: { type: 'candidate', candidate } }),
             (state) => { if (state === 'failed') { setReceiveError('Could not connect to room sender.'); setReceiveState('error'); } },
-            { iceServers: iceConfigRef.current.iceServers },
+            { iceServers: freshIce.iceServers },
           );
           pcRef.current = pc; startStatsPolling(pc); pc.ondatachannel = (e) => setupReceiverDataChannel(e.channel);
           try {
@@ -1148,7 +1225,7 @@ export default function App() {
               chunkSize: settingsRef.current.chunkSize || DEFAULT_CHUNK_SIZE,
               adaptiveChunks: settingsRef.current.adaptiveChunks,
               totalFilesInBatch: files.length, fileIndexInBatch: i,
-              isPaused: () => false, abortSignal: abortController.signal,
+              isPaused: () => pausedRef.current, abortSignal: abortController.signal,
               onProgress: (p) => {
                 roomRegistryRef.current.updateProgress(receiverId, doneBytes + p.transferredBytes, totalAll, p.speedBps);
                 setRoomReceivers(roomRegistryRef.current.snapshot());
@@ -1156,7 +1233,7 @@ export default function App() {
             });
             doneBytes += files[i].size;
           }
-          roomRegistryRef.current.updateStatus(receiverId, 'COMPLETED');
+          // Wait for receiver verify-result before marking COMPLETED
           roomRegistryRef.current.updateProgress(receiverId, totalAll, totalAll, 0);
           setRoomReceivers(roomRegistryRef.current.snapshot());
         } catch (err) {
@@ -1164,6 +1241,64 @@ export default function App() {
             roomRegistryRef.current.updateStatus(receiverId, 'FAILED', err instanceof Error ? err.message : 'Failed');
             setRoomReceivers(roomRegistryRef.current.snapshot());
           }
+        }
+      } else if (msg.type === 'resume-request') {
+        const fileId = String(msg.fileId || '');
+        const transferId = String(msg.transferId || `rm-${receiverId}-${fileId}`);
+        const chunkSize = Number(msg.chunkSize || settingsRef.current.chunkSize || DEFAULT_CHUNK_SIZE);
+        const totalChunks = Number(msg.totalChunks || 0);
+        const ranges = Array.isArray(msg.missingRanges) ? (msg.missingRanges as ChunkRange[]) : [];
+        const fileIdx = sendMetasRef.current.findIndex((m) => m.id === fileId);
+        if (fileIdx < 0 || !sendFilesRef.current[fileIdx]) {
+          try { sendControlMessage(dc, { type: 'resume-unavailable', transferId, fileId, reason: 'sender-file-unavailable' }); } catch { /* ignore */ }
+          return;
+        }
+        const indices = decodeChunkRanges(ranges, totalChunks);
+        if (indices.length === 0) return;
+        try {
+          await sendMissingChunksOverDataChannel({
+            channel: dc, transferId, fileId, file: sendFilesRef.current[fileIdx],
+            chunkSize, chunkIndices: indices,
+            sha256: settingsRef.current.autoVerify ? sendMetasRef.current[fileIdx].sha256 : '',
+            verifyMode: settingsRef.current.autoVerify ? 'full' : 'none',
+            totalFilesInBatch: sendFilesRef.current.length, fileIndexInBatch: fileIdx,
+            isPaused: () => pausedRef.current, abortSignal: abortController.signal,
+          });
+        } catch {
+          roomRegistryRef.current.updateStatus(receiverId, 'FAILED', 'Resume failed');
+          setRoomReceivers(roomRegistryRef.current.snapshot());
+        }
+      } else if (msg.type === 'verify-result') {
+        const fileId = String(msg.fileId || '');
+        const verified = Boolean(msg.verified);
+        const verifyStatus = (msg.verifyStatus === 'unverified' || msg.verifyStatus === 'mismatch' || msg.verifyStatus === 'verified')
+          ? msg.verifyStatus
+          : (verified ? 'verified' : 'mismatch');
+        const actualHash = String(msg.actualHash || '');
+        const durationSec = Number(msg.durationSec || 0);
+        const meta = sendMetasRef.current.find((m) => m.id === fileId);
+        const rxState = roomRegistryRef.current.snapshot().find((r) => r.receiverId === receiverId);
+        if (meta) {
+          const recStatus = verifyStatus === 'mismatch' ? 'failed' : 'completed';
+          await LocalStore.saveTransfer({
+            id: `tx-rm-${receiverId}-${meta.id}`, name: meta.name, size: meta.size, fileType: meta.type,
+            direction: 'sent', peerName: rxState?.name || 'Room Receiver', peerPlatform: rxState?.platform || '',
+            status: recStatus, verified, verifyStatus, expectedHash: meta.sha256, actualHash, durationSec,
+          });
+          await BackendApi.saveTransfer(deviceIdRef.current, {
+            id: `tx-rm-${receiverId}-${meta.id}`, fileId: meta.id, sessionCode: pairingCodeRef.current,
+            name: meta.name, size: meta.size, type: meta.type, direction: 'sent',
+            peerName: rxState?.name || 'Room Receiver', peerPlatform: rxState?.platform || '',
+            status: recStatus, expectedHash: meta.sha256, actualHash, verified, durationSec,
+          });
+          refreshLocalData();
+        }
+        if (verifyStatus === 'mismatch') {
+          roomRegistryRef.current.updateStatus(receiverId, 'FAILED', 'Verification mismatch');
+          setRoomReceivers(roomRegistryRef.current.snapshot());
+        } else if (Boolean(msg.isLastInBatch)) {
+          roomRegistryRef.current.updateStatus(receiverId, 'COMPLETED');
+          setRoomReceivers(roomRegistryRef.current.snapshot());
         }
       } else if (msg.type === 'consent-rejected' || msg.type === 'transfer-cancel') {
         roomRegistryRef.current.cancelReceiver(receiverId);
@@ -1179,7 +1314,7 @@ export default function App() {
       roomRegistryRef.current.updateStatus(receiverId, 'FAILED', 'Offer failed');
       setRoomReceivers(roomRegistryRef.current.snapshot());
     }
-  }, [refreshIceConfig, showToast]);
+  }, [refreshIceConfig, refreshLocalData, showToast]);
 
   const handleRejectRoomReceiver = useCallback(async (receiverId: string) => {
     const code = pairingCodeRef.current;
@@ -1261,7 +1396,8 @@ export default function App() {
   const handleRejectTransfer = () => {
     const dc = dcRef.current;
     if (dc && dc.readyState === 'open') { try { sendControlMessage(dc, { type: 'consent-rejected' }); } catch { /* ignore */ } }
-    signalingRef.current?.emit('leave-session'); closePeerConnection();
+    signalingRef.current?.emit(activeRoomReceiverIdRef.current ? 'leave-room' : 'leave-session');
+    activeRoomReceiverIdRef.current = null; closePeerConnection();
     setIncomingMeta(null); setIncomingFilesList([]); setReceiveState('idle'); setRole(null); setView('home');
     logEvent('consent-rejected', 'Rejected incoming transfer', '', 'warning');
   };
@@ -1277,7 +1413,10 @@ export default function App() {
       void refreshLocalData();
     }
     if (dc && dc.readyState === 'open') { try { sendControlMessage(dc, { type: 'transfer-cancel' }); } catch { /* ignore */ } }
-    signalingRef.current?.emit('leave-session'); resetReceiveBuffer(); closePeerConnection(); setActiveQueue([]);
+    const leaveEvent = (roomModeRef.current || activeRoomReceiverIdRef.current) ? 'leave-room' : 'leave-session';
+    signalingRef.current?.emit(leaveEvent);
+    if (leaveEvent === 'leave-room') { roomRegistryRef.current.disposeAll(); setRoomReceivers([]); activeRoomReceiverIdRef.current = null; }
+    resetReceiveBuffer(); closePeerConnection(); setActiveQueue([]);
     setView(role === 'sender' ? 'send' : 'home');
   };
 
@@ -1294,12 +1433,16 @@ export default function App() {
   };
 
   const goSend = (device: PeerDevice | null = null) => {
-    signalingRef.current?.emit('leave-session'); closePeerConnection(); revokeAllDownloadUrls();
+    signalingRef.current?.emit((roomModeRef.current || activeRoomReceiverIdRef.current) ? 'leave-room' : 'leave-session');
+    roomRegistryRef.current.disposeAll(); setRoomReceivers([]); activeRoomReceiverIdRef.current = null;
+    closePeerConnection(); revokeAllDownloadUrls();
     setRole('sender'); setTargetDevice(device); setSendFiles([]); setSendMetas([]); setPairingCode(''); setExpiresAt(null); setSendStatus('idle'); setSendError(''); setView('send');
   };
 
   const goReceive = (prefill = '') => {
-    signalingRef.current?.emit('leave-session'); closePeerConnection(); revokeAllDownloadUrls();
+    signalingRef.current?.emit((roomModeRef.current || activeRoomReceiverIdRef.current) ? 'leave-room' : 'leave-session');
+    roomRegistryRef.current.disposeAll(); setRoomReceivers([]); activeRoomReceiverIdRef.current = null;
+    closePeerConnection(); revokeAllDownloadUrls();
     setRole('receiver'); setInitialCode(prefill); setIncomingMeta(null); setIncomingFilesList([]); setReceiveState('idle'); setReceiveError(''); setView('receive');
   };
 
@@ -1322,14 +1465,14 @@ export default function App() {
         onRetryConnection={() => signalingRef.current?.forceReconnect()}
       >
         <Suspense fallback={<div className="flex items-center justify-center py-20 neo-subtle text-sm gap-2"><Loader2 className="w-4 h-4 animate-spin text-[#4935C8]" />Loading...</div>}>
-          {view === 'home' && <HomeView deviceName={settings.deviceName} nearbyDevices={nearbyDevices} activeQueue={activeQueue} recentTransfers={transferHistory} onRefreshNearby={async () => { const r = await signalingRef.current?.request<{ devices: PeerDevice[] }>('get-nearby'); if (r?.ok && r.data?.devices) setNearbyDevices(r.data.devices); }} onSend={() => goSend(null)} onReceive={() => goReceive('')} onConnectPc={() => setView('connect-pc')} onGoDevices={() => setView('devices')} onGoTransfers={() => setView('transfers')} onInviteDevice={(d) => goSend(d)} />}
-          {view === 'devices' && <DevicesView selfDevice={{ name: settings.deviceName, platform: deviceProfileRef.current.platform }} nearbyDevices={nearbyDevices} trustedDevices={trustedDevices} connectedPeer={connectedPeer} lanUrl={lanUrl} diagnostics={{ signalingStatus, signalingTransport, iceMode: iceConfig.mode, turnConfigured: iceConfig.turnConfigured, pcState: pcConnState, iceState: iceConnState, iceRestarts, stats: livePeerStats, referenceEtaSec: progress.etaSec, onRefreshIceConfig: () => { void refreshIceConfig().then(() => showToast('ICE configuration refreshed')); } }} onInviteDevice={(d) => goSend(d)} onTrustDevice={async (d) => { await LocalStore.trustDevice(d); await BackendApi.trustDevice(deviceIdRef.current, d); await logEvent('device-trusted', `Trusted device: ${d.name}`, d.platform || '', 'success'); refreshLocalData(); showToast(`Trusted ${d.name}`); }} onUntrustDevice={(id) => { const dev = trustedDevices.find((t) => t.deviceId === id); setConfirmDialog({ title: 'Remove Trusted Device?', message: `Are you sure you want to remove "${dev?.name || 'this device'}" from your trusted devices list?`, confirmLabel: 'Remove', onConfirm: async () => { await LocalStore.removeTrustedDevice(id); await BackendApi.untrustDevice(deviceIdRef.current, id); refreshLocalData(); showToast('Device removed from trusted list'); } }); }} onDisconnectPeer={() => { signalingRef.current?.emit('leave-session'); closePeerConnection(); }} onConnectPc={() => setView('connect-pc')} />}
-          {view === 'transfers' && <TransfersView activeQueue={activeQueue} history={transferHistory} resumableManifests={resumableManifests} isPaused={isPaused} hasOpenChannel={hasOpenChannel} onPause={() => { pausedRef.current = true; setIsPaused(true); setTransferLifecycle('PAUSED'); }} onResume={() => { pausedRef.current = false; setIsPaused(false); setTransferLifecycle('TRANSFERRING'); }} onCancel={() => { setTransferLifecycle('CANCELLED'); handleCancelTransfer(); }} onResumeManifest={(m) => { if (m.sessionCode) { setRole('receiver'); setInitialCode(m.sessionCode); setView('receive'); void handleJoinSession(m.sessionCode); showToast(`Reconnecting to code ${m.sessionCode} to resume ${m.fileName}`); } else { showToast('Original share code expired — ask sender to share again.'); } }} onDiscardManifest={(tid) => { const m = resumableManifests.find((x) => x.transferId === tid); setConfirmDialog({ title: 'Discard Resumable Transfer?', message: `Delete saved partial progress for "${m?.fileName || 'this transfer'}"? This cannot be undone.`, confirmLabel: 'Discard', onConfirm: async () => { await ResumeStore.deleteTransferState(tid); refreshLocalData(); showToast('Interrupted transfer discarded'); } }); }} onSendClipboard={handleSendClipboard} onClearHistory={() => { setConfirmDialog({ title: 'Clear Sending History?', message: 'Are you sure you want to delete all transfer history records? This cannot be undone.', confirmLabel: 'Clear History', onConfirm: async () => { await LocalStore.clearTransfers(); await BackendApi.clearTransfers(deviceIdRef.current); refreshLocalData(); showToast('Transfer history cleared'); } }); }} onGoSend={() => goSend(null)} onGoReceive={() => goReceive('')} />}
+          {view === 'home' && <HomeView deviceName={settings.deviceName} nearbyDevices={nearbyDevices} activeQueue={activeQueue} recentTransfers={transferHistory} onRefreshNearby={async () => { const r = await signalingRef.current?.request<{ devices: PeerDevice[] }>('get-nearby'); if (r?.ok && r.data?.devices) setNearbyDevices(r.data.devices); }} onSend={() => goSend(null)} onReceive={() => goReceive('')} onConnectPc={() => { setConnectPcReturnView('home'); setView('connect-pc'); }} onGoDevices={() => setView('devices')} onGoTransfers={() => setView('transfers')} onInviteDevice={(d) => goSend(d)} />}
+          {view === 'devices' && <DevicesView selfDevice={{ name: settings.deviceName, platform: deviceProfileRef.current.platform }} nearbyDevices={nearbyDevices} trustedDevices={trustedDevices} connectedPeer={connectedPeer} lanUrl={lanUrl} diagnostics={{ signalingStatus, signalingTransport, iceMode: iceConfig.mode, turnConfigured: iceConfig.turnConfigured, pcState: pcConnState, iceState: iceConnState, iceRestarts, stats: livePeerStats, referenceEtaSec: progress.etaSec, onRefreshIceConfig: () => { void refreshIceConfig().then(() => showToast('ICE configuration refreshed')); } }} onInviteDevice={(d) => goSend(d)} onTrustDevice={async (d) => { await LocalStore.trustDevice(d); await BackendApi.trustDevice(deviceIdRef.current, d); await logEvent('device-trusted', `Trusted device: ${d.name}`, d.platform || '', 'success'); refreshLocalData(); showToast(`Trusted ${d.name}`); }} onUntrustDevice={(id) => { const dev = trustedDevices.find((t) => t.deviceId === id); setConfirmDialog({ title: 'Remove Trusted Device?', message: `Are you sure you want to remove "${dev?.name || 'this device'}" from your trusted devices list?`, confirmLabel: 'Remove', onConfirm: async () => { await LocalStore.removeTrustedDevice(id); await BackendApi.untrustDevice(deviceIdRef.current, id); refreshLocalData(); showToast('Device removed from trusted list'); } }); }} onDisconnectPeer={() => { signalingRef.current?.emit('leave-session'); closePeerConnection(); }} onConnectPc={() => { setConnectPcReturnView('devices'); setView('connect-pc'); }} />}
+          {view === 'transfers' && <TransfersView activeQueue={activeQueue} history={transferHistory} resumableManifests={resumableManifests} isPaused={isPaused} pauseSupported={settings.transferMode === 'webrtc'} hasOpenChannel={hasOpenChannel} onPause={() => { pausedRef.current = true; setIsPaused(true); setTransferLifecycle('PAUSED'); }} onResume={() => { pausedRef.current = false; setIsPaused(false); setTransferLifecycle('TRANSFERRING'); }} onCancel={() => { setTransferLifecycle('CANCELLED'); handleCancelTransfer(); }} onResumeManifest={(m) => { if (m.sessionCode) { pendingResumeRef.current = m; setRole('receiver'); setInitialCode(m.sessionCode); setView('receive'); void handleJoinSession(m.sessionCode); showToast(`Reconnecting to code ${m.sessionCode} to resume ${m.fileName}`); } else { showToast('Original share code expired — ask sender to share again.'); } }} onDiscardManifest={(tid) => { const m = resumableManifests.find((x) => x.transferId === tid); setConfirmDialog({ title: 'Discard Resumable Transfer?', message: `Delete saved partial progress for "${m?.fileName || 'this transfer'}"? This cannot be undone.`, confirmLabel: 'Discard', onConfirm: async () => { await ResumeStore.deleteTransferState(tid); refreshLocalData(); showToast('Interrupted transfer discarded'); } }); }} onSendClipboard={handleSendClipboard} onClearHistory={() => { setConfirmDialog({ title: 'Clear Sending History?', message: 'Are you sure you want to delete all transfer history records? This cannot be undone.', confirmLabel: 'Clear History', onConfirm: async () => { await LocalStore.clearTransfers(); await BackendApi.clearTransfers(deviceIdRef.current); refreshLocalData(); showToast('Transfer history cleared'); } }); }} onGoSend={() => goSend(null)} onGoReceive={() => goReceive('')} />}
           {view === 'files' && <FilesView files={indexedFiles} collections={collections} onDeleteFiles={(ids, description, onConfirmed) => { const desc = description || (ids.length === 1 ? 'this file' : `${ids.length} files`); setConfirmDialog({ title: ids.length === 1 ? 'Delete File?' : 'Delete Files?', message: `Are you sure you want to permanently delete ${desc} from this device? This action cannot be undone.`, confirmLabel: 'Delete', onConfirm: async () => { for (const id of ids) await LocalStore.deleteFile(id); onConfirmed?.(); refreshLocalData(); showToast(ids.length === 1 ? 'File deleted from this device' : `${ids.length} files deleted`); } }); }} onCreateCollection={async (name) => { await LocalStore.createCollection(name); refreshLocalData(); }} onToggleFileCollection={async (fid, cid) => { const t = indexedFiles.find((f) => f.id === fid); if (!t) return; await LocalStore.updateFileCollections(fid, t.collectionIds.includes(cid) ? t.collectionIds.filter((x) => x !== cid) : [...t.collectionIds, cid]); refreshLocalData(); }} onDownloadFile={(f) => { if (!f.blob) return; const u = URL.createObjectURL(f.blob); downloadBlob(u, f.name); setTimeout(() => URL.revokeObjectURL(u), 1000); }} />}
           {view === 'shield' && <ShieldView signalingStatus={signalingStatus} hasOpenChannel={hasOpenChannel} connectedPeer={connectedPeer} settings={settings} turnConfigured={iceConfig.turnConfigured} turboTokenActive={hasTurboToken} transfers={transferHistory} securityEvents={securityEvents} trustedDevices={trustedDevices} onUpdateSetting={handleUpdateSetting} onClearEvents={() => { setConfirmDialog({ title: 'Clear Security Log?', message: 'Are you sure you want to delete all recorded security events? This cannot be undone.', confirmLabel: 'Clear Log', onConfirm: async () => { await LocalStore.clearSecurityEvents(); await BackendApi.clearSecurityEvents(deviceIdRef.current); refreshLocalData(); showToast('Security event log cleared'); } }); }} />}
           {view === 'settings' && <SettingsView theme={theme} onToggleTheme={handleToggleTheme} settings={settings} onUpdateSetting={handleUpdateSetting} lanUrl={lanUrl} fileStorageBytes={totalIndexedBytes} fileCount={indexedFiles.length} onClearAllFiles={() => { setConfirmDialog({ title: 'Clear All Saved Files?', message: `Are you sure you want to permanently delete all ${indexedFiles.length} saved file(s) (${formatBytes(totalIndexedBytes)}) from this browser?`, confirmLabel: 'Delete All', onConfirm: async () => { await LocalStore.clearFiles(); refreshLocalData(); showToast('Indexed files cleared'); } }); }} onClearHistory={() => { setConfirmDialog({ title: 'Clear Transfer History?', message: 'Are you sure you want to delete all transfer history records? This cannot be undone.', confirmLabel: 'Clear History', onConfirm: async () => { await LocalStore.clearTransfers(); await BackendApi.clearTransfers(deviceIdRef.current); refreshLocalData(); showToast('Transfer history cleared'); } }); }} />}
           {view === 'about' && <AboutView lanUrl={lanUrl} />}
-          {view === 'connect-pc' && <ConnectPcView lanUrl={lanUrl} pairingCode={pairingCode} onStartPcSend={() => goSend(null)} onStartPcReceive={() => goReceive('')} onBack={() => setView('home')} />}
+          {view === 'connect-pc' && <ConnectPcView lanUrl={lanUrl} pairingCode={pairingCode} onStartPcSend={() => goSend(null)} onStartPcReceive={() => goReceive('')} onBack={() => setView(connectPcReturnView)} />}
           {view === 'send' && <SendScreen files={sendFiles} fileMetas={sendMetas} hashingProgress={hashingProgress} isHashing={isHashing} pairingCode={pairingCode} expiresAt={expiresAt} sessionStatus={sendStatus} error={sendError} lanUrl={lanUrl} targetDevice={targetDevice} roomMode={roomMode} maxReceivers={maxReceivers} allowLateJoin={allowLateJoin} roomReceivers={roomReceivers} onToggleRoomMode={(v) => setRoomMode(v)} onUpdateRoomOptions={handleUpdateRoomOptions} onApproveReceiver={handleApproveRoomReceiver} onRejectReceiver={handleRejectRoomReceiver} onCancelReceiver={handleCancelRoomReceiver} onSelectFiles={handleSelectFiles} onResetFiles={() => { signalingRef.current?.emit(roomMode ? 'leave-room' : 'leave-session'); roomRegistryRef.current.disposeAll(); setRoomReceivers([]); closePeerConnection(); setSendFiles([]); setSendMetas([]); setPairingCode(''); setExpiresAt(null); setSendStatus('idle'); setSendError(''); }} onCreateSession={() => { if (sendMetas.length) createSenderSession(sendMetas, targetDevice); }} onBack={() => setView('home')} />}
           {view === 'receive' && <ReceiveScreen initialCode={initialCode} receiveState={receiveState} incomingFiles={incomingFilesList} incomingMetadata={incomingMeta} error={receiveError} onJoin={handleJoinSession} onAccept={handleAcceptTransfer} onReject={handleRejectTransfer} onReset={() => { setReceiveError(''); setReceiveState('idle'); }} onBack={() => setView('home')} />}
           {view === 'transfer' && <TransferScreen role={role} metadata={role === 'sender' ? sendMetas[0] || null : incomingMeta} progress={progress} queue={activeQueue} isPaused={isPaused} isVerifying={isVerifying} pauseSupported={settings.transferMode === 'webrtc'} lifecycleState={transferLifecycle} onRetry={pairingCode ? () => { if (role === 'receiver') void handleJoinSession(pairingCode); else if (sendMetas.length) void createSenderSession(sendMetas, targetDevice); } : undefined} onPause={() => { pausedRef.current = true; setIsPaused(true); setTransferLifecycle('PAUSED'); }} onResume={() => { pausedRef.current = false; setIsPaused(false); setTransferLifecycle('TRANSFERRING'); }} onCancel={() => { setTransferLifecycle('CANCELLED'); handleCancelTransfer(); }} />}

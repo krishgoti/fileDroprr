@@ -160,11 +160,11 @@ public class RoomManagementService {
             }
             String code = Sanitizer.generatePairingCode(rooms.keySet());
             room = new Room(code, senderSocketId, device, validated, totalSize, maxRx, lateJoin, now, expiresAt);
+            // Persist before publishing to in-memory maps so DB errors cannot leave ghost rooms
+            roomRepo.save(new SharingRoomEntity(room.code, device.deviceId(), maxRx, lateJoin, validated.size(), totalSize, "open", now, expiresAt));
             rooms.put(code, room);
             socketToRoom.put(senderSocketId, code);
         }
-
-        roomRepo.save(new SharingRoomEntity(room.code, device.deviceId(), maxRx, lateJoin, validated.size(), totalSize, "open", now, expiresAt));
         return RoomResult.success(room);
     }
 
@@ -174,6 +174,12 @@ public class RoomManagementService {
         if (!Sanitizer.CODE_PATTERN.matcher(code).matches()) {
             return RoomResult.failure("Invalid room code format.");
         }
+        // Leave any previous room BEFORE acquiring the target room lock to prevent lock-ordering deadlocks
+        String prev = socketToRoom.get(socketId);
+        if (prev != null && !prev.equals(code)) {
+            leaveOrDisconnect(socketId);
+        }
+
         Room room = rooms.get(code);
         if (room == null) return RoomResult.failure("Room not found or expired.");
 
@@ -191,12 +197,12 @@ public class RoomManagementService {
             if (room.transferStarted && !room.allowLateJoin) {
                 return RoomResult.failure("Late joining is disabled for this room.");
             }
+            if (room.participants.size() >= ABSOLUTE_MAX_RECEIVERS * 4) {
+                return RoomResult.failure("This room has reached its maximum participant history limit.");
+            }
             if (room.countActiveParticipants() >= room.maxReceivers) {
                 return RoomResult.failure("This room has reached its maximum of " + room.maxReceivers + " receivers.");
             }
-
-            String prev = socketToRoom.get(socketId);
-            if (prev != null && !prev.equals(code)) leaveOrDisconnect(socketId);
 
             String receiverId = "rx-" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
             PresenceService.PeerInfo device = joiner != null
@@ -224,6 +230,9 @@ public class RoomManagementService {
         synchronized (room) {
             p = room.participants.get(receiverId);
             if (p == null) return RoomResult.failure("Receiver not found.");
+            if (!"PENDING".equals(p.status)) {
+                return RoomResult.failure("Receiver is no longer pending approval.");
+            }
             p.status = "APPROVED";
             room.transferStarted = true;
         }
@@ -239,6 +248,9 @@ public class RoomManagementService {
         synchronized (room) {
             p = room.participants.get(receiverId);
             if (p == null) return RoomResult.failure("Receiver not found.");
+            if ("DISCONNECTED".equals(p.status) || "CANCELLED".equals(p.status) || "REJECTED".equals(p.status)) {
+                return RoomResult.success(p);
+            }
             p.status = status;
             socketToRoom.remove(p.socketId, room.code);
             socketToReceiverId.remove(p.socketId, receiverId);

@@ -25,11 +25,7 @@ export function uploadFileTurbo({
   abortSignal,
 }: TurboUploadOptions): Promise<{ fileId: string; totalBytes: number; durationSec: number }> {
   return new Promise((resolve, reject) => {
-    const params = new URLSearchParams({
-      name: meta.name,
-      type: meta.type || 'application/octet-stream',
-    });
-    const url = apiUrl(`/api/turbo/${encodeURIComponent(code)}/${encodeURIComponent(meta.id)}?${params.toString()}`);
+    const url = apiUrl(`/api/turbo/${encodeURIComponent(code)}/${encodeURIComponent(meta.id)}`);
     const xhr = new XMLHttpRequest();
     const startedAt = performance.now();
     let lastSampleAt = startedAt;
@@ -106,14 +102,39 @@ export function uploadFileTurbo({
   });
 }
 
-export function getTurboDownloadUrl(code: string, meta: FileMeta, token?: string): string {
-  const params = new URLSearchParams({
-    name: meta.name,
-    type: meta.type || 'application/octet-stream',
-    size: String(meta.size),
+/**
+ * Exchanges the receiver's X-Turbo-Token header for a single-use, 60-second download
+ * ticket URL so reusable session tokens are never leaked in query strings or logs.
+ */
+export async function requestTurboDownloadUrl(code: string, meta: FileMeta, token?: string): Promise<string> {
+  const res = await fetch(apiUrl(`/api/turbo/${encodeURIComponent(code)}/${encodeURIComponent(meta.id)}/ticket`), {
+    method: 'POST',
+    headers: token ? { 'X-Turbo-Token': token } : {},
   });
-  if (token) params.set('token', token);
-  return apiUrl(`/api/turbo/${encodeURIComponent(code)}/${encodeURIComponent(meta.id)}?${params.toString()}`);
+  if (!res.ok) {
+    throw new Error(`Could not authorize download (HTTP ${res.status}).`);
+  }
+  const data = (await res.json()) as { ok?: boolean; ticket?: string };
+  if (!data.ok || !data.ticket) {
+    throw new Error('Could not obtain download ticket.');
+  }
+  return apiUrl(`/api/turbo/${encodeURIComponent(code)}/${encodeURIComponent(meta.id)}?ticket=${encodeURIComponent(data.ticket)}`);
+}
+
+export async function getTurboStreamStatus(
+  code: string,
+  fileId: string,
+  token?: string,
+): Promise<{ ok: boolean; state: string; downloadedBytes: number; expectedSize: number; reason?: string } | null> {
+  try {
+    const res = await fetch(apiUrl(`/api/turbo/${encodeURIComponent(code)}/${encodeURIComponent(fileId)}/status`), {
+      headers: token ? { 'X-Turbo-Token': token } : {},
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as { ok: boolean; state: string; downloadedBytes: number; expectedSize: number; reason?: string };
+  } catch {
+    return null;
+  }
 }
 
 export async function downloadFileTurboStream({
@@ -129,9 +150,12 @@ export async function downloadFileTurboStream({
   onProgress: (progress: TransferProgress) => void;
   abortSignal?: AbortSignal;
 }): Promise<{ blob: Blob; durationSec: number; writerMode: 'opfs' | 'memory'; cleanup: () => Promise<void> }> {
-  const url = getTurboDownloadUrl(code, meta, token);
+  const url = apiUrl(`/api/turbo/${encodeURIComponent(code)}/${encodeURIComponent(meta.id)}`);
   const startedAt = performance.now();
-  const res = await fetch(url, { signal: abortSignal });
+  const res = await fetch(url, {
+    signal: abortSignal,
+    headers: token ? { 'X-Turbo-Token': token } : {},
+  });
   if (!res.ok || !res.body) {
     throw new Error(`Could not start download (HTTP ${res.status}).`);
   }

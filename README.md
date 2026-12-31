@@ -1,4 +1,4 @@
-# xenderNEO
+# fileDroprr
 
 > Share Anything. Anywhere. Securely.
 
@@ -59,14 +59,19 @@ xenderNEO/
 
 ## Quick Start (Local Development)
 
+> **Prerequisites:** **Java 17** (`JAVA_HOME` pointing to JDK 17) and **Node.js 20+**.  
+> On Windows PowerShell, use `npm.cmd` if script execution policy blocks `npm.ps1`.  
+> When running with PostgreSQL (`npm run dev:server:postgres`), set `POSTGRES_PASSWORD` in your environment first (no default password is shipped in `application-postgres.yml`).
+
 Open two PowerShell terminals in `xenderNEO/`:
 
 ```powershell
-# Terminal 1 — Backend (Java + Spring Boot on :8080)
-npm run dev:server
+# Terminal 1 — Backend (Java 17 + Spring Boot on :8080)
+$env:JAVA_HOME = "C:\path\to\jdk-17"   # only needed if default java is not 17
+npm.cmd run dev:server
 
 # Terminal 2 — Frontend (React + TypeScript + Vite on :5173)
-npm run dev:client
+npm.cmd run dev:client
 ```
 
 - **This PC:** `http://localhost:5173/`

@@ -140,8 +140,7 @@ export default function AboutView({ lanUrl }: { lanUrl: string }) {
         </div>
 
         <div className="rounded-xl bg-neo-blue/8 border border-neo-blue/20 px-4 py-3 text-xs neo-muted leading-relaxed">
-          <strong className="neo-text">Tip for fastest speed:</strong> Use a 5 GHz Wi-Fi network or turn on your phone&apos;s hotspot
-          and connect your PC to it. Keep <strong>Turbo Wi-Fi</strong> selected in Settings for the fastest large-file transfers.
+          <strong className="neo-text">Tip for fastest speed:</strong> Keep <strong>Standard Direct (WebRTC)</strong> selected for cloud or cross-network transfers (direct peer-to-peer). On the same 5 GHz Wi-Fi or hotspot with a local server, switch to <strong>Turbo Wi-Fi</strong> in Settings for high-speed LAN streaming.
         </div>
       </section>
 

@@ -133,23 +133,6 @@ export const ResumeStore = {
     }
   },
 
-  async saveChunk(transferId: string, chunkIndex: number, payload: Uint8Array): Promise<boolean> {
-    try {
-      const db = await openResumeDb();
-      const copy = payload.slice().buffer;
-      const entry: StoredChunk = { key: chunkKey(transferId, chunkIndex), transferId, chunkIndex, data: copy };
-      return await new Promise<boolean>((resolve) => {
-        const tx = db.transaction('chunks', 'readwrite');
-        tx.objectStore('chunks').put(entry);
-        tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
-        tx.onabort = () => resolve(false);
-      });
-    } catch {
-      return false;
-    }
-  },
-
   /**
    * Batches multiple chunk writes in one IDB transaction for much higher throughput.
    */
@@ -205,7 +188,7 @@ export const ResumeStore = {
   },
 
   /**
-   * Streams persisted chunks into a writer (used when resuming after refresh or disconnect).
+   * Streams persisted chunks into a writer using a cursor (constant memory even for large files).
    */
   async replayChunksToWriter(
     transferId: string,
@@ -216,21 +199,25 @@ export const ResumeStore = {
     let bytesConfirmed = 0;
     try {
       const db = await openResumeDb();
-      const rows = await new Promise<StoredChunk[]>((resolve) => {
+      const pendingWrites: Array<Promise<void>> = [];
+      await new Promise<void>((resolve) => {
         const tx = db.transaction('chunks', 'readonly');
         const idx = tx.objectStore('chunks').index('byTransfer');
-        const req = idx.getAll(IDBKeyRange.only(transferId));
-        req.onsuccess = () => resolve((req.result as StoredChunk[]) || []);
-        req.onerror = () => resolve([]);
+        const req = idx.openCursor(IDBKeyRange.only(transferId));
+        req.onsuccess = () => {
+          const cursor = req.result;
+          if (!cursor) { resolve(); return; }
+          const row = cursor.value as StoredChunk;
+          if (row && row.data instanceof ArrayBuffer && bitmap.mark(row.chunkIndex)) {
+            const view = new Uint8Array(row.data);
+            bytesConfirmed += view.byteLength;
+            pendingWrites.push(writeFn(row.chunkIndex, view));
+          }
+          cursor.continue();
+        };
+        req.onerror = () => resolve();
       });
-      rows.sort((a, b) => a.chunkIndex - b.chunkIndex);
-      for (const row of rows) {
-        if (row.data instanceof ArrayBuffer && bitmap.mark(row.chunkIndex)) {
-          const view = new Uint8Array(row.data);
-          await writeFn(row.chunkIndex, view);
-          bytesConfirmed += view.byteLength;
-        }
-      }
+      await Promise.all(pendingWrites);
     } catch { /* ignore */ }
     return { bitmap, bytesConfirmed };
   },

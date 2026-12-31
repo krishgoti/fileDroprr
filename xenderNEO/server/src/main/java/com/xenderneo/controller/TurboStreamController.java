@@ -46,16 +46,79 @@ public class TurboStreamController {
         this.props = props;
     }
 
-    private String resolveToken(String queryToken, HttpServletRequest request) {
-        if (queryToken != null && !queryToken.isBlank()) return queryToken;
-        return request.getHeader("X-Turbo-Token");
+    private String resolveHeaderToken(HttpServletRequest request) {
+        String header = request.getHeader("X-Turbo-Token");
+        return (header != null && !header.isBlank()) ? header.trim() : null;
+    }
+
+    /**
+     * Issues a single-use, 60-second download ticket for browser-native streaming downloads
+     * so reusable receiver Turbo tokens are never placed in URL query strings.
+     */
+    @PostMapping("/{code}/{fileId}/ticket")
+    public ResponseEntity<Map<String, Object>> createDownloadTicket(
+            @PathVariable String code,
+            @PathVariable String fileId,
+            HttpServletRequest request
+    ) {
+        String ip = ipResolver.resolve(request);
+        if (!rateLimiter.allow("ip:" + ip, "turbo-ticket", 60, 60_000)) {
+            return ResponseEntity.status(429).body(Map.of("ok", false, "error", "Too many ticket requests."));
+        }
+        SessionService.ActiveSession session = sessions.getByCode(code);
+        if (session == null || session.isExpired()) {
+            return ResponseEntity.status(404).body(Map.of("ok", false, "error", "Session expired or not found."));
+        }
+        if (!session.isValidReceiverToken(resolveHeaderToken(request))) {
+            return ResponseEntity.status(403).body(Map.of("ok", false, "error", "Receiver authorization required."));
+        }
+        SessionService.FileMeta declared = session.findFile(fileId);
+        if (declared == null) {
+            return ResponseEntity.status(404).body(Map.of("ok", false, "error", "File ID not declared in this session."));
+        }
+        String ticket = turbo.issueDownloadTicket(session.code, declared.id());
+        return ResponseEntity.ok(Map.of("ok", true, "ticket", ticket));
+    }
+
+    /**
+     * Reports the server-side outcome of a Turbo RAM stream (lets browser-native
+     * > 150 MB downloads verify exact delivered bytes instead of assuming success).
+     */
+    @GetMapping("/{code}/{fileId}/status")
+    public ResponseEntity<Map<String, Object>> streamStatus(
+            @PathVariable String code,
+            @PathVariable String fileId,
+            HttpServletRequest request
+    ) {
+        String ip = ipResolver.resolve(request);
+        if (!rateLimiter.allow("ip:" + ip, "turbo-status", 120, 60_000)) {
+            return ResponseEntity.status(429).body(Map.of("ok", false, "error", "Too many status requests."));
+        }
+        SessionService.ActiveSession session = sessions.getByCode(code);
+        if (session == null || session.isExpired()) {
+            return ResponseEntity.status(404).body(Map.of("ok", false, "error", "Session expired or not found."));
+        }
+        String token = resolveHeaderToken(request);
+        if (!session.isValidReceiverToken(token) && !session.isValidSenderToken(token)) {
+            return ResponseEntity.status(403).body(Map.of("ok", false, "error", "Authorization required."));
+        }
+        TurboStreamService.StreamOutcome outcome = turbo.getOutcome(session.code, fileId);
+        if (outcome == null) {
+            return ResponseEntity.ok(Map.of("ok", true, "state", "UNKNOWN", "downloadedBytes", 0L, "expectedSize", 0L));
+        }
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("ok", true);
+        body.put("state", outcome.state());
+        body.put("downloadedBytes", outcome.downloadedBytes());
+        body.put("expectedSize", outcome.expectedSize());
+        if (outcome.reason() != null) body.put("reason", outcome.reason());
+        return ResponseEntity.ok(body);
     }
 
     @PutMapping("/{code}/{fileId}")
     public ResponseEntity<Map<String, Object>> upload(
             @PathVariable String code,
             @PathVariable String fileId,
-            @RequestParam(required = false) String token,
             HttpServletRequest request
     ) {
         String ip = ipResolver.resolve(request);
@@ -66,7 +129,7 @@ public class TurboStreamController {
         if (session == null || session.isExpired()) {
             return ResponseEntity.status(404).body(Map.of("ok", false, "error", "Session expired or not found."));
         }
-        if (!session.isValidSenderToken(resolveToken(token, request))) {
+        if (!session.isValidSenderToken(resolveHeaderToken(request))) {
             return ResponseEntity.status(403).body(Map.of("ok", false, "error", "Sender authorization required."));
         }
         SessionService.FileMeta declared = session.findFile(fileId);
@@ -77,7 +140,7 @@ public class TurboStreamController {
             return ResponseEntity.status(413).body(Map.of("ok", false, "error", "File exceeds maximum allowed size."));
         }
         long contentLen = request.getContentLengthLong();
-        if (contentLen > 0 && contentLen != declared.size()) {
+        if (contentLen >= 0 && contentLen != declared.size()) {
             return ResponseEntity.status(400).body(Map.of("ok", false, "error", "Upload size does not match declared file size."));
         }
 
@@ -98,7 +161,7 @@ public class TurboStreamController {
         } catch (TurboStreamService.ByteCountMismatchException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("ok", false, "error", e.getMessage()));
         } catch (Exception e) {
-            return ResponseEntity.status(499).body(Map.of("ok", false, "error", e.getMessage() != null ? e.getMessage() : "Upload interrupted."));
+            return ResponseEntity.status(499).body(Map.of("ok", false, "error", "Upload interrupted."));
         }
     }
 
@@ -119,7 +182,7 @@ public class TurboStreamController {
     public ResponseEntity<StreamingResponseBody> download(
             @PathVariable String code,
             @PathVariable String fileId,
-            @RequestParam(required = false) String token,
+            @RequestParam(required = false) String ticket,
             HttpServletRequest request,
             HttpServletResponse response
     ) {
@@ -131,12 +194,17 @@ public class TurboStreamController {
         if (session == null || session.isExpired()) {
             throw new ApiErrorException(HttpStatus.NOT_FOUND, "Session expired or not found.");
         }
-        if (!session.isValidReceiverToken(resolveToken(token, request))) {
-            throw new ApiErrorException(HttpStatus.FORBIDDEN, "Receiver authorization required.");
-        }
         SessionService.FileMeta declared = session.findFile(fileId);
         if (declared == null) {
             throw new ApiErrorException(HttpStatus.NOT_FOUND, "File ID not declared in this session.");
+        }
+        // Accept X-Turbo-Token header OR single-use download ticket (never reusable query-string token)
+        String headerToken = resolveHeaderToken(request);
+        boolean authorized = headerToken != null
+                ? session.isValidReceiverToken(headerToken)
+                : turbo.consumeDownloadTicket(ticket, session.code, declared.id());
+        if (!authorized) {
+            throw new ApiErrorException(HttpStatus.FORBIDDEN, "Receiver authorization required.");
         }
 
         TurboStreamService.StreamPipe pipe;
@@ -146,8 +214,8 @@ public class TurboStreamController {
             throw new ApiErrorException(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
         }
 
-        // Prevent duplicate download consumers BEFORE committing HTTP 200 streaming headers
-        if (pipe.isDownloadClaimed()) {
+        // Atomically claim download exclusivity BEFORE committing HTTP 200 streaming headers
+        if (!turbo.claimDownload(pipe)) {
             throw new ApiErrorException(HttpStatus.CONFLICT, "A download is already active for this file.");
         }
 
@@ -158,7 +226,7 @@ public class TurboStreamController {
 
         StreamingResponseBody body = out -> {
             try {
-                turbo.pumpDownload(pipe, out, session);
+                turbo.pumpClaimedDownload(pipe, out, session);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

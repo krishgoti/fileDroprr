@@ -69,8 +69,8 @@ export default function SendScreen({
           <div onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }} onDragLeave={() => setIsDragging(false)}
             onDrop={(e) => { e.preventDefault(); setIsDragging(false); const p = Array.from(e.dataTransfer?.files || []); if (p.length) onSelectFiles(p); }}
             className={`rounded-xl border-2 border-dashed p-8 sm:p-12 text-center transition-colors ${isDragging ? 'border-neo-bright bg-neo-blue/10' : 'border-[var(--neo-border-strong)] neo-elevated'}`}>
-            <input ref={fileRef} type="file" multiple onChange={(e) => { const p = Array.from(e.target.files || []); if (p.length) onSelectFiles(p); e.target.value = ''; }} className="hidden" aria-label="Choose files to send" />
-            <input ref={folderRef} type="file" multiple {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)} onChange={(e) => { const p = Array.from(e.target.files || []); if (p.length) onSelectFiles(p); e.target.value = ''; }} className="hidden" aria-label="Choose folder to send" />
+            <input ref={fileRef} id="send-files-input" name="sendFiles" type="file" multiple onChange={(e) => { const p = Array.from(e.target.files || []); if (p.length) onSelectFiles(p); e.target.value = ''; }} className="hidden" aria-label="Choose files to send" />
+            <input ref={folderRef} id="send-folder-input" name="sendFolder" type="file" multiple {...({ webkitdirectory: '', directory: '' } as React.InputHTMLAttributes<HTMLInputElement>)} onChange={(e) => { const p = Array.from(e.target.files || []); if (p.length) onSelectFiles(p); e.target.value = ''; }} className="hidden" aria-label="Choose folder to send" />
             <div className="w-14 h-14 mx-auto rounded-2xl bg-neo-blue/15 flex items-center justify-center mb-4"><Upload className="w-7 h-7 text-neo-blue" /></div>
             <h2 className="text-lg font-semibold neo-text">Select files or a folder</h2>
             <p className="mt-1.5 text-sm neo-subtle">Drag &amp; drop here or choose below. Multiple files and folder structures are preserved.</p>
@@ -82,17 +82,17 @@ export default function SendScreen({
             {onToggleRoomMode && (
               <div className="mt-5 pt-4 border-t border-[var(--neo-border)] flex flex-wrap items-center justify-center gap-3 text-xs">
                 <label className="inline-flex items-center gap-2 cursor-pointer neo-text font-medium">
-                  <input type="checkbox" checked={roomMode} onChange={(e) => onToggleRoomMode(e.target.checked)} className="w-4 h-4 accent-neo-blue" />
+                  <input id="room-mode-toggle" name="roomMode" type="checkbox" checked={roomMode} onChange={(e) => onToggleRoomMode(e.target.checked)} className="w-4 h-4 accent-neo-blue" />
                   <Users className="w-3.5 h-3.5 text-neo-blue" />
                   Share with multiple devices (Room)
                 </label>
                 {roomMode && onUpdateRoomOptions && (
                   <>
-                    <select value={maxReceivers} onChange={(e) => onUpdateRoomOptions({ maxReceivers: Number(e.target.value) })} className="neo-input px-2.5 py-1 rounded-lg text-xs">
+                    <select id="room-max-receivers" name="maxReceivers" value={maxReceivers} onChange={(e) => onUpdateRoomOptions({ maxReceivers: Number(e.target.value) })} className="neo-input px-2.5 py-1 rounded-lg text-xs">
                       {[2, 3, 5, 8, 10].map((n) => <option key={n} value={n}>Max {n}</option>)}
                     </select>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer neo-muted">
-                      <input type="checkbox" checked={allowLateJoin} onChange={(e) => onUpdateRoomOptions({ allowLateJoin: e.target.checked })} className="w-3.5 h-3.5 accent-neo-blue" />
+                    <label htmlFor="room-allow-late-join" className="inline-flex items-center gap-1.5 cursor-pointer neo-muted">
+                      <input id="room-allow-late-join" name="allowLateJoin" type="checkbox" checked={allowLateJoin} onChange={(e) => onUpdateRoomOptions({ allowLateJoin: e.target.checked })} className="w-3.5 h-3.5 accent-neo-blue" />
                       Allow late join
                     </label>
                   </>
@@ -159,8 +159,8 @@ export default function SendScreen({
                     Multi-Device Room ({roomReceivers.filter((r) => r.status !== 'REJECTED').length} / {maxReceivers})
                   </div>
                   {onUpdateRoomOptions && (
-                    <label className="inline-flex items-center gap-1.5 text-[11px] neo-muted cursor-pointer">
-                      <input type="checkbox" checked={allowLateJoin} onChange={(e) => onUpdateRoomOptions({ allowLateJoin: e.target.checked })} className="w-3.5 h-3.5 accent-neo-blue" />
+                    <label htmlFor="room-allow-late-join-active" className="inline-flex items-center gap-1.5 text-[11px] neo-muted cursor-pointer">
+                      <input id="room-allow-late-join-active" name="allowLateJoinActive" type="checkbox" checked={allowLateJoin} onChange={(e) => onUpdateRoomOptions({ allowLateJoin: e.target.checked })} className="w-3.5 h-3.5 accent-neo-blue" />
                       Allow late join
                     </label>
                   )}

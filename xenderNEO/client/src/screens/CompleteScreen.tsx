@@ -48,7 +48,7 @@ export default function CompleteScreen({ role, results, onDownload, onViewFiles,
           <div className="neo-elevated rounded-xl p-3.5 flex flex-col gap-2 max-h-48 overflow-y-auto text-xs">
             {results.map((r) => (
               <div key={r.metadata.id} className="flex items-center justify-between gap-2">
-                <div className="min-w-0 flex-1"><p className="neo-text font-medium truncate">{r.metadata.name}</p><p className={`text-[10px] ${r.verified ? 'text-emerald-500' : 'text-amber-500'}`}>{formatBytes(r.metadata.size)} · {r.verified ? 'Verified' : 'Mismatch'}</p></div>
+                <div className="min-w-0 flex-1"><p className="neo-text font-medium truncate">{r.metadata.name}</p><p className={`text-[10px] ${r.verified ? 'text-emerald-500' : r.verifyStatus === 'unverified' ? 'text-neo-blue' : 'text-amber-500'}`}>{formatBytes(r.metadata.size)} · {r.verified ? 'Verified' : r.verifyStatus === 'unverified' ? 'Saved (Unverified)' : 'Mismatch'}</p></div>
                 {role === 'receiver' && r.downloadUrl && <button type="button" onClick={() => onDownload(r)} className="focus-neo p-1.5 rounded-lg bg-neo-blue/15 text-neo-blue shrink-0" title={`Download ${r.metadata.name}`}><Download className="w-3.5 h-3.5" /></button>}
               </div>
             ))}

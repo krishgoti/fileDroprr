@@ -24,7 +24,7 @@ export default function SettingsView({ theme, onToggleTheme, settings, onUpdateS
       <section className="neo-surface rounded-2xl p-5 flex flex-col gap-3">
         <div className="flex items-center gap-2"><Monitor className="w-4 h-4 text-neo-blue" /><h2 className="text-sm font-semibold neo-text">Device Name</h2></div>
         <form onSubmit={(e) => { e.preventDefault(); const c = nameInput.trim().slice(0, 40); if (!c) return; onUpdateSetting('deviceName', c); setSavedNotice(true); setTimeout(() => setSavedNotice(false), 1800); }} className="flex gap-2">
-          <input type="text" value={nameInput} onChange={(e) => setNameInput(e.target.value)} maxLength={40} className="neo-input flex-1 px-3.5 py-2.5 rounded-xl text-sm" placeholder="e.g., Arjun's Windows PC" />
+          <input id="settings-device-name" name="deviceName" type="text" value={nameInput} onChange={(e) => setNameInput(e.target.value)} maxLength={40} className="neo-input flex-1 px-3.5 py-2.5 rounded-xl text-sm" placeholder="e.g., Arjun's Windows PC" />
           <button type="submit" className="focus-neo px-4 py-2.5 rounded-xl bg-neo-blue hover:bg-neo-bright text-white text-xs font-semibold">Save</button>
         </form>
         {savedNotice && <p className="text-xs text-emerald-500">Device name updated.</p>}
@@ -36,17 +36,17 @@ export default function SettingsView({ theme, onToggleTheme, settings, onUpdateS
             <p className="text-sm font-medium neo-text">Transfer Speed Mode</p>
             <p className="text-xs neo-subtle">Use Standard Direct (WebRTC) on cloud deploys for fastest peer-to-peer transfers. Turbo Wi-Fi streams through the server (best on local LAN).</p>
           </div>
-          <select value={settings.transferMode} onChange={(e) => onUpdateSetting('transferMode', e.target.value as 'turbo' | 'webrtc')} className="neo-input px-3 py-2 rounded-xl text-xs font-medium">
+          <select id="settings-transfer-mode" name="transferMode" value={settings.transferMode} onChange={(e) => onUpdateSetting('transferMode', e.target.value as 'turbo' | 'webrtc')} className="neo-input pl-3 pr-7 py-2 rounded-xl text-xs font-medium">
             <option value="webrtc">Standard Direct (WebRTC · Best on Internet)</option>
             <option value="turbo">Turbo Wi-Fi (Best on Local LAN)</option>
           </select>
         </div>
         <div className="flex items-center justify-between gap-4">
           <div><p className="text-sm font-medium neo-text">Transfer Piece Size</p><p className="text-xs neo-subtle">Used in Standard Direct mode (capped automatically for device compatibility).</p></div>
-          <select value={settings.chunkSize} onChange={(e) => onUpdateSetting('chunkSize', Number(e.target.value))} className="neo-input px-3 py-2 rounded-xl text-xs font-mono"><option value={65536}>64 KB (Safe / iOS)</option><option value={131072}>128 KB (Balanced)</option><option value={262144}>256 KB (Fast LAN)</option><option value={524288}>512 KB (Experimental)</option></select>
+          <select id="settings-chunk-size" name="chunkSize" value={settings.chunkSize} onChange={(e) => onUpdateSetting('chunkSize', Number(e.target.value))} className="neo-input pl-3 pr-7 py-2 rounded-xl text-xs font-mono"><option value={65536}>64 KB (Safe / iOS)</option><option value={131072}>128 KB (Balanced)</option><option value={262144}>256 KB (Fast LAN)</option><option value={524288}>512 KB (Experimental)</option></select>
         </div>
-        <label className="flex items-center justify-between gap-4 cursor-pointer"><div><p className="text-sm font-medium neo-text">Adaptive transfer buffer</p><p className="text-xs neo-subtle">Automatically adjusts in-flight buffer based on live link speed and latency.</p></div><input type="checkbox" checked={settings.adaptiveChunks} onChange={(e) => onUpdateSetting('adaptiveChunks', e.target.checked)} className="w-4 h-4 accent-neo-blue" /></label>
-        <label className="flex items-center justify-between gap-4 cursor-pointer"><div><p className="text-sm font-medium neo-text">Auto-save after file check</p><p className="text-xs neo-subtle">Automatically download received files once verified intact.</p></div><input type="checkbox" checked={settings.autoDownload} onChange={(e) => onUpdateSetting('autoDownload', e.target.checked)} className="w-4 h-4 accent-neo-blue" /></label>
+        <label htmlFor="settings-adaptive-chunks" className="flex items-center justify-between gap-4 cursor-pointer"><div><p className="text-sm font-medium neo-text">Adaptive transfer buffer</p><p className="text-xs neo-subtle">Automatically adjusts in-flight buffer based on live link speed and latency.</p></div><input id="settings-adaptive-chunks" name="adaptiveChunks" type="checkbox" checked={settings.adaptiveChunks} onChange={(e) => onUpdateSetting('adaptiveChunks', e.target.checked)} className="w-4 h-4 accent-neo-blue" /></label>
+        <label htmlFor="settings-auto-download" className="flex items-center justify-between gap-4 cursor-pointer"><div><p className="text-sm font-medium neo-text">Auto-save after file check</p><p className="text-xs neo-subtle">Automatically download received files once verified intact.</p></div><input id="settings-auto-download" name="autoDownload" type="checkbox" checked={settings.autoDownload} onChange={(e) => onUpdateSetting('autoDownload', e.target.checked)} className="w-4 h-4 accent-neo-blue" /></label>
       </section>
       <section className="neo-surface rounded-2xl p-5 flex flex-col gap-3">
         <h2 className="text-sm font-semibold neo-text">Saved Files on This Device</h2>

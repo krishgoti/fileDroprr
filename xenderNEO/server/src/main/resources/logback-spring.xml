@@ -15,7 +15,7 @@
     <springProfile name="prod">
         <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">
             <encoder>
-                <pattern>{"ts":"%d{yyyy-MM-dd'T'HH:mm:ss.SSSX}","level":"%p","logger":"%logger{36}","msg":"%replace(%replace(%replace(%replace(%replace(%m){'\\','\\\\'}){'"','\\"'}){'\r','\\r'}){'\n','\\n'}){'\t','\\t'}"}%n</pattern>
+                <pattern>{"ts":"%d{yyyy-MM-dd'T'HH:mm:ss.SSSX}","level":"%p","logger":"%logger{36}","msg":"%replace(%replace(%replace(%replace(%replace(%replace(%m){'\\','\\\\'}){'"','\\"'}){'\r','\\r'}){'\n','\\n'}){'\t','\\t'}){'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]',''}"}%n</pattern>
             </encoder>
         </appender>
         <root level="INFO">

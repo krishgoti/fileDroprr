@@ -157,42 +157,15 @@ public class SessionService {
                     code, generateToken(), generateToken(),
                     socketId, safeMode, validated, totalSize, device, now, expiresAt
             );
+            // Persist metadata BEFORE publishing to in-memory maps so DB failures cannot leave ghost sessions
+            sessionRepo.save(new PairingSessionEntity(session.code, device.deviceId(), safeMode, "waiting", validated.size(), totalSize, now, expiresAt));
+            for (FileMeta f : validated) {
+                fileRepo.save(new SessionFileEntity(session.code + ":" + f.id(), session.code, f.name(), f.relativePath(), f.size(), f.type(), f.sha256()));
+            }
             activeSessions.put(code, session);
             socketToCode.put(socketId, code);
             socketToRole.put(socketId, "sender");
         }
-
-        sessionRepo.save(new PairingSessionEntity(session.code, device.deviceId(), safeMode, "waiting", validated.size(), totalSize, now, expiresAt));
-        for (FileMeta f : validated) {
-            fileRepo.save(new SessionFileEntity(f.id(), session.code, f.name(), f.relativePath(), f.size(), f.type(), f.sha256()));
-        }
-        return SessionResult.success(session);
-    }
-
-    @Transactional
-    public SessionResult<ActiveSession> createReceiveSession(String socketId, PresenceService.PeerInfo peer, String fallbackName) {
-        Instant now = Instant.now();
-        Instant expiresAt = now.plusSeconds(props.sessionTtlSeconds());
-        PresenceService.PeerInfo device = peer != null
-                ? peer
-                : new PresenceService.PeerInfo(socketId, socketId, Sanitizer.text(fallbackName, 40, "Receiver PC"), "desktop", "Browser", now.toEpochMilli(), false);
-
-        ActiveSession session;
-        synchronized (capacityLock) {
-            closeExistingForSocket(socketId, "replaced");
-            if (activeSessions.size() >= props.maxActiveSessions()) {
-                return SessionResult.failure("Server is busy. Try again shortly.");
-            }
-            String code = Sanitizer.generatePairingCode(activeSessions.keySet());
-            session = new ActiveSession(
-                    code, generateToken(), generateToken(),
-                    socketId, "receive-host", List.of(), 0L, device, now, expiresAt
-            );
-            activeSessions.put(code, session);
-            socketToCode.put(socketId, code);
-            socketToRole.put(socketId, "receiver-host");
-        }
-        sessionRepo.save(new PairingSessionEntity(session.code, device.deviceId(), "receive-host", "waiting", 0, 0L, now, expiresAt));
         return SessionResult.success(session);
     }
 

@@ -49,9 +49,6 @@ export function isWebCryptoSubtleAvailable(): boolean {
   return typeof window !== 'undefined' && Boolean(window.crypto && window.crypto.subtle);
 }
 
-// Keep threshold exported for callers; full SHA-256 now runs off-thread in a Web Worker!
-export const FAST_VERIFY_THRESHOLD_BYTES = 64 * 1024 * 1024;
-
 /**
  * Full streaming SHA-256 verification without freezing the UI or loading large files into RAM:
  * - Small files (<= 32 MB) on HTTPS/localhost use hardware Web Crypto digest.
@@ -71,11 +68,6 @@ export async function computeFileSha256(file: Blob, onProgress?: (percent: numbe
   }
 
   return computeStreamingSha256InWorker(file, onProgress);
-}
-
-export function isSampledVerifyFile(_sizeBytes: number): boolean {
-  // Stage 2 upgrades verification to full streaming SHA-256 via Web Worker
-  return false;
 }
 
 export function formatBytes(bytes: number): string {

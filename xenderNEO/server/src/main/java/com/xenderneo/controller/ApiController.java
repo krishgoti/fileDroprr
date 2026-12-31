@@ -50,24 +50,28 @@ public class ApiController {
     }
 
     @GetMapping("/health")
-    public Map<String, Object> health() {
-        boolean isPostgres = Arrays.asList(env.getActiveProfiles()).contains("postgres");
+    public Map<String, Object> health(@RequestHeader(value = "X-Admin-Key", required = false) String adminKey) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", "ok");
         body.put("service", "xender-neo-signaling-java");
         body.put("version", "2.0.0");
-        body.put("activeSessions", sessions.countActive());
-        body.put("activeRooms", rooms.countActiveRooms());
-        body.put("activeTurboStreams", turbo.countActivePipes());
-        body.put("connectedPeers", presence.countPeers());
-        body.put("httpSignalClients", presence.countHttpClients());
-        body.put("maxFileSizeBytes", props.maxFileSizeBytes());
-        body.put("maxBatchSizeBytes", props.maxBatchSizeBytes());
-        body.put("maxFilesPerBatch", props.maxFilesPerBatch());
-        body.put("sessionTtlSeconds", props.sessionTtlSeconds());
         body.put("storesFileContents", false);
-        body.put("database", isPostgres ? "postgresql-metadata-only" : "h2-postgresql-mode-local");
-        body.put("discoveryMode", "local-websocket-presence");
+
+        // Detailed operational metrics require valid X-Admin-Key
+        if (isValidAdminKey(adminKey)) {
+            boolean isPostgres = Arrays.asList(env.getActiveProfiles()).contains("postgres");
+            body.put("activeSessions", sessions.countActive());
+            body.put("activeRooms", rooms.countActiveRooms());
+            body.put("activeTurboStreams", turbo.countActivePipes());
+            body.put("connectedPeers", presence.countPeers());
+            body.put("httpSignalClients", presence.countHttpClients());
+            body.put("maxFileSizeBytes", props.maxFileSizeBytes());
+            body.put("maxBatchSizeBytes", props.maxBatchSizeBytes());
+            body.put("maxFilesPerBatch", props.maxFilesPerBatch());
+            body.put("sessionTtlSeconds", props.sessionTtlSeconds());
+            body.put("database", isPostgres ? "postgresql-metadata-only" : "h2-postgresql-mode-local");
+            body.put("discoveryMode", props.allowPrivateLanOrigins() ? "local-websocket-presence" : "code-pairing-only");
+        }
         return body;
     }
 
@@ -91,16 +95,28 @@ public class ApiController {
     }
 
     @GetMapping("/ice-servers")
-    public ResponseEntity<?> iceServers(HttpServletRequest request) {
+    public ResponseEntity<?> iceServers(@RequestParam(required = false) String deviceId, HttpServletRequest request) {
         String ip = ipResolver.resolve(request);
         if (!rateLimiter.allow("ip:" + ip, "ice-servers", 60, 60_000)) {
             return ResponseEntity.status(429).body(Map.of("error", "Too many ICE configuration requests."));
+        }
+        // In production (non-LAN mode), require a valid authenticated device token to prevent TURN relay abuse
+        if (!props.allowPrivateLanOrigins()) {
+            var auth = deviceAuth.authenticate(request, deviceId);
+            if (!auth.ok()) return unauthorized(auth);
         }
         return ResponseEntity.ok(iceConfig.buildClientIceConfig());
     }
 
     @GetMapping("/network-info")
-    public Map<String, Object> networkInfo() {
+    public ResponseEntity<?> networkInfo(HttpServletRequest request) {
+        if (!props.allowPrivateLanOrigins()) {
+            return ResponseEntity.status(404).body(Map.of("error", "Endpoint disabled in production."));
+        }
+        String ipAddr = ipResolver.resolve(request);
+        if (!rateLimiter.allow("ip:" + ipAddr, "network-info", 30, 60_000)) {
+            return ResponseEntity.status(429).body(Map.of("error", "Too many requests."));
+        }
         List<Map<String, Object>> found = new ArrayList<>();
         try {
             Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
@@ -132,7 +148,7 @@ public class ApiController {
         resp.put("port", props.frontendPort());
         resp.put("addresses", addresses);
         resp.put("primaryIp", addresses.isEmpty() ? null : addresses.get(0).get("address"));
-        return resp;
+        return ResponseEntity.ok(resp);
     }
 
     @GetMapping("/stats")
@@ -160,7 +176,11 @@ public class ApiController {
         if (!auth.ok()) return unauthorized(auth);
         Map<String, Object> safeBody = new HashMap<>(body);
         safeBody.put("deviceId", auth.deviceId());
-        return ResponseEntity.ok(metadata.saveTransfer(safeBody));
+        try {
+            return ResponseEntity.ok(metadata.saveTransfer(safeBody));
+        } catch (SecurityException e) {
+            return ResponseEntity.status(403).body(Map.of("ok", false, "error", e.getMessage()));
+        }
     }
 
     @DeleteMapping("/transfers")
@@ -244,12 +264,16 @@ public class ApiController {
 
     @GetMapping("/contact")
     public ResponseEntity<?> listContacts(@RequestHeader(value = "X-Admin-Key", required = false) String adminKey) {
-        String configured = props.adminApiKey();
-        if (configured == null || configured.isBlank() || adminKey == null
-                || !MessageDigest.isEqual(configured.getBytes(StandardCharsets.UTF_8), adminKey.getBytes(StandardCharsets.UTF_8))) {
+        if (!isValidAdminKey(adminKey)) {
             return ResponseEntity.status(403).body(Map.of("ok", false, "error", "Admin authorization required."));
         }
         return ResponseEntity.ok(metadata.listContacts());
+    }
+
+    private boolean isValidAdminKey(String adminKey) {
+        String configured = props.adminApiKey();
+        return configured != null && !configured.isBlank() && adminKey != null
+                && MessageDigest.isEqual(configured.getBytes(StandardCharsets.UTF_8), adminKey.getBytes(StandardCharsets.UTF_8));
     }
 
     private ResponseEntity<Map<String, Object>> unauthorized(DeviceAuthService.AuthResult auth) {

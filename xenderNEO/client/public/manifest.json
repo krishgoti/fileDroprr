@@ -8,8 +8,8 @@
   "theme_color": "#081226",
   "icons": [
     {
-      "src": "/xender-neo-logo.png",
-      "sizes": "1024x1024",
+      "src": "/filedroprr-logo.png",
+      "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
     }

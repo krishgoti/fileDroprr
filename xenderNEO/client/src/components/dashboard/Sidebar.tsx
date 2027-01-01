@@ -39,8 +39,8 @@ export default function Sidebar({
           onClick={() => { onNavigate('home'); onCloseMobile?.(); }}
           className="focus-neo inline-flex items-center gap-2.5 text-left"
         >
-          <div className="w-8 h-8 rounded-lg bg-white p-0.5 border border-[var(--neo-border)] flex items-center justify-center shrink-0 overflow-hidden shadow-sm">
-            <img src="/xender-neo-logo.png" alt="fileDroprr logo" className="w-full h-full object-contain" />
+          <div className="w-8 h-8 rounded-lg bg-[#000008] border border-black/15 flex items-center justify-center shrink-0 overflow-hidden shadow-sm">
+            <img src="/filedroprr-logo.png" alt="fileDroprr logo" className="w-full h-full object-cover" />
           </div>
           <span className="text-[16px] font-bold tracking-[-0.02em] neo-text">
             file<span className="text-[#3730A3] dark:text-[#A78BFA]">Droprr</span>

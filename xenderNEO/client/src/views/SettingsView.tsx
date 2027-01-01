@@ -57,7 +57,7 @@ export default function SettingsView({ theme, onToggleTheme, settings, onUpdateS
         </div>
       </section>
       <section className="neo-surface rounded-2xl p-5 flex items-start gap-4 text-xs neo-subtle">
-        <div className="w-14 h-14 shrink-0 rounded-xl bg-white p-1 border border-black/10 flex items-center justify-center overflow-hidden"><img src="/xender-neo-logo.png" alt="fileDroprr logo" className="w-full h-full object-contain" /></div>
+        <div className="w-14 h-14 shrink-0 rounded-xl bg-[#000008] border border-black/15 flex items-center justify-center overflow-hidden"><img src="/filedroprr-logo.png" alt="fileDroprr logo" className="w-full h-full object-cover" /></div>
         <div className="flex flex-col gap-1.5">
           <h2 className="text-sm font-semibold neo-text">About fileDroprr</h2>
           <p>Open on another device (same Wi-Fi): <span className="font-mono neo-text">{lanUrl || window.location.origin}</span></p>

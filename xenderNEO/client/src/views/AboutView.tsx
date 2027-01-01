@@ -86,8 +86,8 @@ export default function AboutView({ lanUrl }: { lanUrl: string }) {
     <div className="flex flex-col gap-6 max-w-4xl mx-auto w-full">
       {/* Hero / Brand Overview */}
       <section className="neo-surface rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row items-center sm:items-start gap-5 text-center sm:text-left">
-        <div className="w-20 h-20 rounded-2xl bg-white p-1.5 shadow-sm border border-black/10 flex items-center justify-center shrink-0 overflow-hidden">
-          <img src="/xender-neo-logo.png" alt="fileDroprr logo" className="w-full h-full object-contain" />
+        <div className="w-20 h-20 rounded-2xl bg-[#000008] shadow-sm border border-black/15 flex items-center justify-center shrink-0 overflow-hidden">
+          <img src="/filedroprr-logo.png" alt="fileDroprr logo" className="w-full h-full object-cover" />
         </div>
         <div className="flex-1">
           <h1 className="text-2xl sm:text-3xl font-bold neo-text">

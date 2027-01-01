@@ -20,6 +20,7 @@ interface TransfersViewProps {
   history: TransferRecord[];
   resumableManifests?: ResumeManifest[];
   isPaused: boolean;
+  pauseSupported?: boolean;
   hasOpenChannel: boolean;
   onPause: () => void;
   onResume: () => void;
@@ -33,7 +34,7 @@ interface TransfersViewProps {
 }
 
 export default function TransfersView({
-  activeQueue, history, resumableManifests = [], isPaused, hasOpenChannel,
+  activeQueue, history, resumableManifests = [], isPaused, pauseSupported = true, hasOpenChannel,
   onPause, onResume, onCancel, onResumeManifest, onDiscardManifest, onSendClipboard, onClearHistory, onGoSend, onGoReceive,
 }: TransfersViewProps) {
   const [tab, setTab] = useState<Tab>('sent');
@@ -147,7 +148,7 @@ export default function TransfersView({
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {isActive && item.direction === 'sent' && (
+                    {isActive && item.direction === 'sent' && pauseSupported && (
                       <button type="button" onClick={isPaused ? onResume : onPause} className="focus-neo p-2 rounded-lg neo-elevated neo-text">
                         {isPaused ? <Play className="w-4 h-4 text-emerald-500" /> : <Pause className="w-4 h-4" />}
                       </button>
@@ -224,7 +225,7 @@ export default function TransfersView({
           <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${hasOpenChannel ? 'bg-emerald-500/15 text-emerald-500' : 'bg-slate-500/15 neo-subtle'}`}>{hasOpenChannel ? 'Peer Connected' : 'Connect a device first'}</span>
         </div>
         <form onSubmit={(e) => { e.preventDefault(); const t = clipboardText.trim(); if (!t) return; if (onSendClipboard(t)) { setClipboardText(''); setClipStatus('Text sent directly to the other device.'); setTimeout(() => setClipStatus(''), 3000); } }} className="flex gap-2">
-          <input type="text" value={clipboardText} onChange={(e) => setClipboardText(e.target.value)} disabled={!hasOpenChannel} placeholder={hasOpenChannel ? 'Paste text or a link to send privately...' : 'Connect a device first to share text.'} className="neo-input flex-1 px-3.5 py-2.5 rounded-xl text-sm disabled:opacity-50" />
+          <input id="clipboard-share-text" name="clipboardText" type="text" value={clipboardText} onChange={(e) => setClipboardText(e.target.value)} disabled={!hasOpenChannel} placeholder={hasOpenChannel ? 'Paste text or a link to send privately...' : 'Connect a device first to share text.'} className="neo-input flex-1 px-3.5 py-2.5 rounded-xl text-sm disabled:opacity-50" />
           <button type="submit" disabled={!hasOpenChannel || !clipboardText.trim()} className="focus-neo inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-neo-blue hover:bg-neo-bright disabled:opacity-40 text-white text-xs font-semibold shrink-0"><Send className="w-3.5 h-3.5" />Share</button>
         </form>
         {clipStatus && <p className="text-xs text-emerald-500">{clipStatus}</p>}

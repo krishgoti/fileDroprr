@@ -79,6 +79,7 @@ export default function FilesView({
   const [previewFile, setPreviewFile] = useState<IndexedFileRecord | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [previewText, setPreviewText] = useState('');
+  const [previewIsValidPdf, setPreviewIsValidPdf] = useState(false);
 
   const dupGroups = useMemo(() => {
     const map = new Map<string, IndexedFileRecord[]>();
@@ -136,13 +137,23 @@ export default function FilesView({
 
   useEffect(() => {
     setPreviewText('');
+    setPreviewIsValidPdf(false);
     if (!previewFile?.blob) { setPreviewUrl(''); return undefined; }
+    let active = true;
     const url = URL.createObjectURL(previewFile.blob);
     setPreviewUrl(url);
-    if (previewFile.type.startsWith('text/') || /\.(txt|md|json|csv|log|ts|tsx|js|css|html|xml)$/i.test(previewFile.name)) {
-      if (previewFile.blob.size <= 512 * 1024) previewFile.blob.text().then(setPreviewText).catch(() => setPreviewText(''));
+    if (previewFile.type === 'application/pdf') {
+      // Sniff PDF magic header (%PDF-) before embedding untrusted sender blobs in an iframe
+      previewFile.blob.slice(0, 5).arrayBuffer().then((buf) => {
+        if (!active) return;
+        const head = new TextDecoder().decode(buf);
+        setPreviewIsValidPdf(head === '%PDF-');
+      }).catch(() => { if (active) setPreviewIsValidPdf(false); });
     }
-    return () => URL.revokeObjectURL(url);
+    if (previewFile.type.startsWith('text/') || /\.(txt|md|json|csv|log|ts|tsx|js|css|html|xml)$/i.test(previewFile.name)) {
+      if (previewFile.blob.size <= 512 * 1024) previewFile.blob.text().then((t) => { if (active) setPreviewText(t); }).catch(() => { if (active) setPreviewText(''); });
+    }
+    return () => { active = false; URL.revokeObjectURL(url); };
   }, [previewFile]);
 
   const toggle = (id: string) => setSelectedIds((prev) => {
@@ -210,7 +221,7 @@ export default function FilesView({
         </div>
 
         <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--neo-border)]">
-          <select value="" onChange={(e) => { if (e.target.value) onToggleFileCollection(f.id, e.target.value); }} className="neo-input px-2 py-1 rounded-lg text-[11px] max-w-[130px]">
+          <select id={`file-col-${f.id}`} name={`fileCollection-${f.id}`} aria-label={`Add ${f.name} to collection`} value="" onChange={(e) => { if (e.target.value) onToggleFileCollection(f.id, e.target.value); }} className="neo-input px-2 py-1 pr-6 rounded-lg text-[11px] max-w-[130px]">
             <option value="">+ Collection</option>
             {collections.map((c) => (
               <option key={c.id} value={c.id}>{f.collectionIds.includes(c.id) ? `✓ ${c.name}` : c.name}</option>
@@ -263,7 +274,7 @@ export default function FilesView({
 
       {showColForm && (
         <form onSubmit={(e) => { e.preventDefault(); if (!newCol.trim()) return; onCreateCollection(newCol.trim()); setNewCol(''); setShowColForm(false); }} className="neo-surface rounded-xl p-4 flex gap-2">
-          <input type="text" value={newCol} onChange={(e) => setNewCol(e.target.value)} placeholder="Collection name" className="neo-input flex-1 px-3 py-2 rounded-lg text-sm" />
+          <input id="new-collection-name" name="newCollectionName" type="text" value={newCol} onChange={(e) => setNewCol(e.target.value)} placeholder="Collection name" className="neo-input flex-1 px-3 py-2 rounded-lg text-sm" />
           <button type="submit" className="focus-neo px-4 py-2 rounded-lg bg-neo-blue text-white text-xs font-semibold">Create</button>
         </form>
       )}
@@ -328,9 +339,9 @@ export default function FilesView({
       <div className="flex flex-col sm:flex-row gap-2.5">
         <div className="relative flex-1">
           <Search className="w-4 h-4 neo-subtle absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search received files by name, format, or size..." className="neo-input w-full pl-10 pr-4 py-2.5 rounded-xl text-sm" />
+          <input id="files-search" name="filesSearch" type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search received files by name, format, or size..." className="neo-input w-full pl-10 pr-4 py-2.5 rounded-xl text-sm" />
         </div>
-        <select value={collectionFilter} onChange={(e) => setCollectionFilter(e.target.value)} className="neo-input px-3 py-2.5 rounded-xl text-xs sm:w-44">
+        <select id="files-collection-filter" name="filesCollectionFilter" aria-label="Filter by collection" value={collectionFilter} onChange={(e) => setCollectionFilter(e.target.value)} className="neo-input pl-3 pr-7 py-2.5 rounded-xl text-xs sm:w-48">
           <option value="">All Collections</option>
           {collections.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
@@ -370,7 +381,7 @@ export default function FilesView({
           <p className="text-sm font-semibold neo-text">{receivedFiles.length === 0 ? 'No received files yet' : 'No files match your filter'}</p>
           <p className="text-xs neo-subtle mt-1">
             {receivedFiles.length === 0
-              ? 'Files you receive will appear here automatically, organized into Images, Videos, APK, Documents, Audio, and more.'
+              ? 'Files received in this browser appear here automatically, organized by format. Transfer history metadata from other devices appears in Recent Transfers.'
               : 'Try clearing your search or switching back to All formats.'}
           </p>
         </div>
@@ -455,9 +466,22 @@ export default function FilesView({
               {previewFile.category === 'Images' && previewUrl && <img src={previewUrl} alt={previewFile.name} className="max-h-[65vh] rounded-lg object-contain" />}
               {previewFile.category === 'Videos' && previewUrl && <video src={previewUrl} controls className="max-h-[65vh] w-full rounded-lg" />}
               {previewFile.category === 'Audio' && previewUrl && <audio src={previewUrl} controls className="w-full max-w-md" />}
-              {previewFile.type === 'application/pdf' && previewUrl && <iframe src={previewUrl} title={previewFile.name} className="w-full h-[65vh] rounded-lg bg-white" />}
+              {previewFile.type === 'application/pdf' && previewIsValidPdf && (
+                <div className="text-center py-8 max-w-sm">
+                  <div className="w-12 h-12 mx-auto rounded-xl bg-neo-blue/15 text-neo-blue flex items-center justify-center mb-3">
+                    <FileText className="w-6 h-6" />
+                  </div>
+                  <p className="text-sm font-semibold neo-text">Valid PDF Document</p>
+                  <p className="text-xs neo-subtle mt-1">
+                    For your security, untrusted PDFs aren&apos;t embedded inline. Download the file to open it in your system PDF viewer.
+                  </p>
+                  <button type="button" onClick={() => onDownloadFile(previewFile)} className="mt-4 px-4 py-2 rounded-xl bg-neo-blue text-white text-xs font-semibold">
+                    Download PDF
+                  </button>
+                </div>
+              )}
               {previewText && <pre className="w-full max-h-[65vh] overflow-auto neo-elevated rounded-xl p-4 text-xs font-mono neo-text whitespace-pre-wrap break-words">{previewText}</pre>}
-              {!previewText && previewFile.category !== 'Images' && previewFile.category !== 'Videos' && previewFile.category !== 'Audio' && previewFile.type !== 'application/pdf' && (
+              {!previewText && previewFile.category !== 'Images' && previewFile.category !== 'Videos' && previewFile.category !== 'Audio' && !(previewFile.type === 'application/pdf' && previewIsValidPdf) && (
                 <div className="text-center py-8">
                   <p className="text-sm neo-muted">Preview isn&apos;t available for {getFileExt(previewFile.name)} files.</p>
                   <button type="button" onClick={() => onDownloadFile(previewFile)} className="mt-4 px-4 py-2 rounded-xl bg-neo-blue text-white text-xs font-semibold">

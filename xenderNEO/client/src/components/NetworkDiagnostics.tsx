@@ -122,7 +122,10 @@ export default function NetworkDiagnostics({
           <ShieldCheck className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
           <p>
             TURN relay is not configured on this server yet. Direct peer-to-peer works on the same Wi-Fi and open NATs;
-            restrictive mobile/corporate NATs require configuring <code>coturn</code> with <code>XENDERNEO_TURN_URLS</code> and <code>XENDERNEO_TURN_SHARED_SECRET</code>.
+            restrictive mobile/corporate NATs require configuring{' '}
+            <code className="px-1 py-0.5 rounded bg-amber-500/10 font-mono text-[10px] align-baseline">coturn</code> with{' '}
+            <code className="px-1 py-0.5 rounded bg-amber-500/10 font-mono text-[10px] align-baseline">XENDERNEO_TURN_URLS</code> and{' '}
+            <code className="px-1 py-0.5 rounded bg-amber-500/10 font-mono text-[10px] align-baseline">XENDERNEO_TURN_SHARED_SECRET</code>.
           </p>
         </div>
       )}

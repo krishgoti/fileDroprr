@@ -86,12 +86,79 @@ public class TurboStreamService {
         }
     }
 
+    private record DownloadTicket(String sessionCode, String fileId, long expiresAtMs) {}
+    public record StreamOutcome(String state, long downloadedBytes, long expectedSize, String reason, long recordedAtMs) {}
+
+    private static final long OUTCOME_TTL_MS = 2 * 60 * 1000L;
+
     private final Object pipeLock = new Object();
     private final ConcurrentHashMap<String, StreamPipe> pipes = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, DownloadTicket> downloadTickets = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, StreamOutcome> recentOutcomes = new ConcurrentHashMap<>();
     private final AppProperties props;
 
     public TurboStreamService(AppProperties props) {
         this.props = props;
+    }
+
+    /**
+     * Issues a single-use, 60-second download ticket bound to (sessionCode, fileId)
+     * so reusable receiver Turbo tokens are never placed in URL query strings.
+     */
+    public String issueDownloadTicket(String sessionCode, String fileId) {
+        String ticket = DeviceAuthService.generateToken();
+        downloadTickets.put(ticket, new DownloadTicket(
+                sessionCode.trim().toUpperCase(),
+                Sanitizer.text(fileId, 64, "default"),
+                System.currentTimeMillis() + 60_000L
+        ));
+        return ticket;
+    }
+
+    public boolean consumeDownloadTicket(String ticket, String sessionCode, String fileId) {
+        if (ticket == null || ticket.isBlank()) return false;
+        DownloadTicket found = downloadTickets.remove(ticket.trim());
+        if (found == null) return false;
+        if (System.currentTimeMillis() > found.expiresAtMs()) return false;
+        return found.sessionCode().equals(sessionCode.trim().toUpperCase())
+                && found.fileId().equals(Sanitizer.text(fileId, 64, "default"));
+    }
+
+    public boolean claimDownload(StreamPipe pipe) {
+        return pipe != null && pipe.downloadClaimed.compareAndSet(false, true);
+    }
+
+    public StreamOutcome getOutcome(String code, String fileId) {
+        String k = key(code, fileId);
+        StreamPipe active = pipes.get(k);
+        if (active != null) {
+            return new StreamOutcome(active.state.name(), active.downloadedBytes, active.expectedSize, active.failureReason, System.currentTimeMillis());
+        }
+        StreamOutcome stored = recentOutcomes.get(k);
+        if (stored != null && (System.currentTimeMillis() - stored.recordedAtMs()) <= OUTCOME_TTL_MS) {
+            return stored;
+        }
+        return null;
+    }
+
+    private void recordOutcome(StreamPipe pipe) {
+        recentOutcomes.put(pipe.key, new StreamOutcome(
+                pipe.state.name(), pipe.downloadedBytes, pipe.expectedSize, pipe.failureReason, System.currentTimeMillis()
+        ));
+    }
+
+    public void cancelPipesForSession(String sessionCode) {
+        if (sessionCode == null || sessionCode.isBlank()) return;
+        String prefix = sessionCode.trim().toUpperCase() + "::";
+        pipes.entrySet().removeIf(entry -> {
+            if (entry.getKey().startsWith(prefix)) {
+                entry.getValue().fail(StreamState.CANCELLED, "Session closed.");
+                recordOutcome(entry.getValue());
+                return true;
+            }
+            return false;
+        });
+        downloadTickets.values().removeIf(t -> t.sessionCode().equals(sessionCode.trim().toUpperCase()));
     }
 
     public String key(String code, String fileId) {
@@ -176,6 +243,14 @@ public class TurboStreamService {
         if (!pipe.downloadClaimed.compareAndSet(false, true)) {
             throw new StreamConflictException("A download is already in progress for this file.");
         }
+        return pumpDownloadInternal(pipe, out, session);
+    }
+
+    public long pumpClaimedDownload(StreamPipe pipe, OutputStream out, SessionService.ActiveSession session) throws IOException, InterruptedException {
+        return pumpDownloadInternal(pipe, out, session);
+    }
+
+    private long pumpDownloadInternal(StreamPipe pipe, OutputStream out, SessionService.ActiveSession session) throws IOException, InterruptedException {
         pipe.touch();
         pipe.receiverAttached.complete(true);
 
@@ -220,6 +295,7 @@ public class TurboStreamService {
             pipe.fail(StreamState.FAILED, e.getMessage());
             throw e;
         } finally {
+            recordOutcome(pipe);
             pipes.remove(pipe.key, pipe);
         }
     }
@@ -243,5 +319,7 @@ public class TurboStreamService {
             }
             return false;
         });
+        downloadTickets.values().removeIf(t -> now > t.expiresAtMs());
+        recentOutcomes.values().removeIf(o -> (now - o.recordedAtMs()) > OUTCOME_TTL_MS);
     }
 }

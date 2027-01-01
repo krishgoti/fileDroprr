@@ -44,7 +44,7 @@ public class TransferLogEntity {
     @Column(name = "peer_platform", length = 64)
     private String peerPlatform;
 
-    @Column(nullable = false, length = 20)
+    @Column(nullable = false, length = 32)
     private String status;
 
     @Column(name = "expected_sha256", length = 64)

@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.context.request.async.DeferredResult;
 
 import java.util.List;
 import java.util.Map;
@@ -15,12 +16,15 @@ import java.util.UUID;
 
 /**
  * Authenticated HTTP long-polling signaling fallback for networks/proxies blocking WebSockets.
- * Enforces per-IP open rate limits, max HTTP client capacity, CSPRNG bearer credentials
+ * Uses non-blocking DeferredResult waiters so idle polls never exhaust Tomcat worker threads.
+ * Enforces per-IP open rate limits, per-IP and global client caps, CSPRNG bearer credentials
  * (hashed at rest), and a single active long-poll request per client.
  */
 @RestController
 @RequestMapping("/api/signal")
 public class SignalingHttpController {
+    private static final long LONG_POLL_TIMEOUT_MS = 10_000L;
+
     private final PresenceService presence;
     private final SignalingWebSocketHandler router;
     private final RateLimiterService rateLimiter;
@@ -52,7 +56,7 @@ public class SignalingHttpController {
             return ResponseEntity.status(429).body(Map.of("ok", false, "error", "Too many signaling sessions opened."));
         }
         String clientId = "http-" + UUID.randomUUID();
-        var res = presence.openHttpClient(clientId);
+        var res = presence.openHttpClient(clientId, ip);
         if (!res.ok()) {
             return ResponseEntity.status(503).body(Map.of("ok", false, "error", res.error()));
         }
@@ -79,22 +83,40 @@ public class SignalingHttpController {
     }
 
     @GetMapping("/poll")
-    public ResponseEntity<Map<String, Object>> poll(@RequestParam String clientId, HttpServletRequest request) throws InterruptedException {
+    public DeferredResult<ResponseEntity<Map<String, Object>>> poll(@RequestParam String clientId, HttpServletRequest request) {
+        DeferredResult<ResponseEntity<Map<String, Object>>> deferred = new DeferredResult<>(
+                LONG_POLL_TIMEOUT_MS,
+                ResponseEntity.ok(Map.of("ok", true, "events", List.of()))
+        );
         if (clientId == null || !presence.isHttpClient(clientId)) {
-            return ResponseEntity.status(404).body(Map.of("ok", false, "events", List.of()));
+            deferred.setResult(ResponseEntity.status(404).body(Map.of("ok", false, "events", List.of())));
+            return deferred;
         }
         if (!presence.verifyHttpCredential(clientId, resolveToken(request))) {
-            return ResponseEntity.status(401).body(Map.of("ok", false, "error", "Invalid signaling credential.", "events", List.of()));
+            deferred.setResult(ResponseEntity.status(401).body(Map.of("ok", false, "error", "Invalid signaling credential.", "events", List.of())));
+            return deferred;
         }
         if (!presence.tryAcquirePoll(clientId)) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("ok", false, "error", "Another poll is already active for this client.", "events", List.of()));
+            deferred.setResult(ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("ok", false, "error", "Another poll is already active for this client.", "events", List.of())));
+            return deferred;
         }
-        try {
-            List<Map<String, Object>> events = presence.pollHttpEvents(clientId, 10_000);
-            return ResponseEntity.ok(Map.of("ok", true, "events", events));
-        } finally {
+        deferred.onCompletion(() -> {
+            presence.touchHttpClient(clientId);
             presence.releasePoll(clientId);
+        });
+        deferred.onTimeout(() -> {
+            presence.touchHttpClient(clientId);
+            presence.releasePoll(clientId);
+        });
+        deferred.onError(t -> presence.releasePoll(clientId));
+
+        List<Map<String, Object>> immediate = presence.drainHttpEvents(clientId);
+        if (!immediate.isEmpty()) {
+            deferred.setResult(ResponseEntity.ok(Map.of("ok", true, "events", immediate)));
+            return deferred;
         }
+        presence.registerHttpWaiter(clientId, deferred);
+        return deferred;
     }
 
     @PostMapping("/close")

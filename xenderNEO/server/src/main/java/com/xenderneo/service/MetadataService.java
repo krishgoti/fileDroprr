@@ -42,20 +42,25 @@ public class MetadataService {
     @Transactional
     public TransferLogEntity saveTransfer(Map<String, Object> body) {
         Instant now = Instant.now();
+        String deviceId = Sanitizer.text(str(body.get("deviceId")), 64, "default");
         String id = Sanitizer.text(str(body.get("id")), 80, "tx-" + UUID.randomUUID());
-        TransferLogEntity e = transferRepo.findById(id).orElseGet(() -> {
-            TransferLogEntity n = new TransferLogEntity();
-            n.setId(id);
-            n.setCreatedAt(now);
-            return n;
-        });
+        TransferLogEntity e = transferRepo.findById(id).orElse(null);
+        if (e != null) {
+            if (!deviceId.equals(e.getDeviceId())) {
+                throw new SecurityException("Cannot overwrite another device's transfer record.");
+            }
+        } else {
+            e = new TransferLogEntity();
+            e.setId(id);
+            e.setCreatedAt(now);
+            e.setDeviceId(deviceId);
+        }
         e.setSessionCode(optCode(str(body.get("sessionCode"))));
         e.setFileId(Sanitizer.text(str(body.get("fileId")), 64, null));
         e.setFileName(Sanitizer.filename(str(body.get("name"))));
         e.setSizeBytes(Math.max(0L, toLong(body.get("size"))));
         e.setMimeType(Sanitizer.mimeType(str(body.get("type"))));
         e.setDirection("sent".equalsIgnoreCase(str(body.get("direction"))) ? "sent" : "received");
-        e.setDeviceId(Sanitizer.text(str(body.get("deviceId")), 64, "default"));
         e.setPeerDeviceId(optText(str(body.get("peerDeviceId")), 64));
         e.setPeerName(optText(str(body.get("peerName")), 64));
         e.setPeerPlatform(optText(str(body.get("peerPlatform")), 64));

@@ -4,11 +4,11 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Bounded in-memory fixed-window rate limiter with scheduled expired-bucket eviction
- * to prevent unbounded heap growth under high traffic or abusive IP rotation.
+ * Bounded in-memory fixed-window rate limiter with atomic bucket updates
+ * and scheduled expired-bucket eviction to prevent heap growth under IP rotation.
  * Note: For multi-replica horizontal scaling, replace with a distributed limiter (e.g. Redis).
  */
 @Service
@@ -16,13 +16,14 @@ public class RateLimiterService {
     private static final int MAX_BUCKETS = 20_000;
 
     private static final class Bucket {
-        long windowStart;
-        long windowMs;
+        final long windowStart;
+        final long windowMs;
         int count;
 
-        Bucket(long windowStart, long windowMs) {
+        Bucket(long windowStart, long windowMs, int count) {
             this.windowStart = windowStart;
             this.windowMs = windowMs;
+            this.count = count;
         }
 
         boolean isExpired(long now) {
@@ -31,7 +32,6 @@ public class RateLimiterService {
     }
 
     private final ConcurrentHashMap<String, Bucket> buckets = new ConcurrentHashMap<>();
-    private final AtomicInteger bucketCount = new AtomicInteger(0);
 
     public boolean allow(String subjectId, String action, int maxRequests, long windowMs) {
         if (subjectId == null || subjectId.isBlank() || maxRequests <= 0 || windowMs <= 0) return false;
@@ -39,46 +39,30 @@ public class RateLimiterService {
         long now = System.currentTimeMillis();
 
         // Guard against unbounded map growth between scheduled sweeps
-        if (bucketCount.get() >= MAX_BUCKETS && !buckets.containsKey(key)) {
+        if (buckets.mappingCount() >= MAX_BUCKETS && !buckets.containsKey(key)) {
             evictExpired(now);
-            if (bucketCount.get() >= MAX_BUCKETS) {
+            if (buckets.mappingCount() >= MAX_BUCKETS) {
                 return false;
             }
         }
 
-        Bucket bucket = buckets.compute(key, (k, existing) -> {
-            if (existing == null) {
-                bucketCount.incrementAndGet();
-                return new Bucket(now, windowMs);
+        AtomicBoolean allowed = new AtomicBoolean(false);
+        buckets.compute(key, (k, existing) -> {
+            if (existing == null || existing.isExpired(now)) {
+                allowed.set(true);
+                return new Bucket(now, windowMs, 1);
             }
-            if (existing.isExpired(now)) {
-                existing.windowStart = now;
-                existing.windowMs = windowMs;
-                existing.count = 0;
-            }
+            existing.count += 1;
+            allowed.set(existing.count <= maxRequests);
             return existing;
         });
-        synchronized (bucket) {
-            if (bucket.isExpired(now)) {
-                bucket.windowStart = now;
-                bucket.windowMs = windowMs;
-                bucket.count = 0;
-            }
-            bucket.count += 1;
-            return bucket.count <= maxRequests;
-        }
+        return allowed.get();
     }
 
     public void clearSubject(String subjectId) {
         if (subjectId == null || subjectId.isBlank()) return;
         String prefix = subjectId + ":";
-        buckets.entrySet().removeIf(entry -> {
-            if (entry.getKey().startsWith(prefix)) {
-                bucketCount.decrementAndGet();
-                return true;
-            }
-            return false;
-        });
+        buckets.keySet().removeIf(k -> k.startsWith(prefix));
     }
 
     @Scheduled(fixedDelay = 60_000)
@@ -92,12 +76,7 @@ public class RateLimiterService {
         while (it.hasNext()) {
             var entry = it.next();
             Bucket b = entry.getValue();
-            boolean expired;
-            synchronized (b) {
-                expired = b.isExpired(now);
-            }
-            if (expired && buckets.remove(entry.getKey(), b)) {
-                bucketCount.decrementAndGet();
+            if (b != null && b.isExpired(now) && buckets.remove(entry.getKey(), b)) {
                 removed += 1;
             }
         }
@@ -105,6 +84,6 @@ public class RateLimiterService {
     }
 
     public int activeBucketCount() {
-        return Math.max(0, bucketCount.get());
+        return (int) Math.min(Integer.MAX_VALUE, buckets.mappingCount());
     }
 }

@@ -73,9 +73,10 @@ export const BackendApi = {
     return authPromise;
   },
 
-  async iceServers(): Promise<IceConfigResponse> {
+  async iceServers(deviceId?: string): Promise<IceConfigResponse> {
     try {
-      const res = await fetch(apiUrl('/api/ice-servers'));
+      const qs = deviceId ? `?deviceId=${encodeURIComponent(deviceId)}` : '';
+      const res = await fetch(apiUrl(`/api/ice-servers${qs}`), { headers: authHeaders() });
       if (!res.ok) throw new Error('ICE config unavailable');
       const cfg = (await res.json()) as IceConfigResponse;
       if (!Array.isArray(cfg.iceServers) || cfg.iceServers.length === 0) {

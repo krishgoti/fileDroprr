@@ -68,7 +68,7 @@ export default function ReceiveScreen({ initialCode, receiveState, incomingFiles
             </div>
             <div>
               <label htmlFor="pairing-code" className="sr-only">6-character share code</label>
-              <input id="pairing-code" type="text" inputMode="text" autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="ABC123" value={code} onChange={(e) => setCode(normalizePairingCodeInput(e.target.value))} disabled={receiveState === 'joining' || receiveState === 'connecting'} className="focus-neo neo-input w-full py-4 px-5 rounded-xl text-center font-mono text-2xl sm:text-3xl font-bold tracking-[0.28em] uppercase" />
+              <input id="pairing-code" name="pairingCode" type="text" inputMode="text" autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="ABC234" value={code} onChange={(e) => setCode(normalizePairingCodeInput(e.target.value))} disabled={receiveState === 'joining' || receiveState === 'connecting'} className="focus-neo neo-input w-full py-4 px-5 rounded-xl text-center font-mono text-2xl sm:text-3xl font-bold tracking-[0.28em] uppercase" />
               <p className="mt-2 text-center text-[11px] neo-subtle">Upper or lowercase works. Confusing letters (0, O, 1, I) are skipped.</p>
             </div>
             {error && (

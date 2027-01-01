@@ -6,6 +6,7 @@ import com.xenderneo.service.PresenceService;
 import com.xenderneo.service.RateLimiterService;
 import com.xenderneo.service.RoomManagementService;
 import com.xenderneo.service.SessionService;
+import com.xenderneo.service.TurboStreamService;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -15,27 +16,52 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Component
 public class SignalingWebSocketHandler extends TextWebSocketHandler {
     private static final Set<String> ALLOWED_SIGNAL_TYPES = Set.of("offer", "answer", "candidate");
     private static final int MAX_SDP_LENGTH = 65_536;
     private static final long HTTP_IDLE_TIMEOUT_MS = 45_000;
+    private static final int MAX_WS_PER_IP = 30;
+
+    private final ConcurrentHashMap<String, AtomicInteger> wsCountByIp = new ConcurrentHashMap<>();
 
     private final ObjectMapper mapper;
     private final PresenceService presence;
     private final SessionService sessions;
     private final RoomManagementService rooms;
+    private final TurboStreamService turbo;
     private final RateLimiterService rateLimiter;
 
     public SignalingWebSocketHandler(ObjectMapper mapper, PresenceService presence,
                                      SessionService sessions, RoomManagementService rooms,
-                                     RateLimiterService rateLimiter) {
+                                     TurboStreamService turbo, RateLimiterService rateLimiter) {
         this.mapper = mapper;
         this.presence = presence;
         this.sessions = sessions;
         this.rooms = rooms;
+        this.turbo = turbo;
         this.rateLimiter = rateLimiter;
+    }
+
+    public boolean tryAcquireIpSlot(String clientIp) {
+        if (clientIp == null || clientIp.isBlank() || "unknown".equals(clientIp)) return true;
+        AtomicInteger counter = wsCountByIp.computeIfAbsent(clientIp, k -> new AtomicInteger(0));
+        while (true) {
+            int cur = counter.get();
+            if (cur >= MAX_WS_PER_IP) return false;
+            if (counter.compareAndSet(cur, cur + 1)) return true;
+        }
+    }
+
+    public void releaseIpSlot(String clientIp) {
+        if (clientIp == null || clientIp.isBlank() || "unknown".equals(clientIp)) return;
+        AtomicInteger counter = wsCountByIp.get(clientIp);
+        if (counter != null && counter.decrementAndGet() <= 0) {
+            wsCountByIp.remove(clientIp, counter);
+        }
     }
 
     @Override
@@ -78,7 +104,6 @@ public class SignalingWebSocketHandler extends TextWebSocketHandler {
             case "register-device" -> handleRegister(sid, requestId, payload);
             case "get-nearby" -> handleGetNearby(sid, requestId);
             case "create-session" -> handleCreateSession(sid, requestId, payload);
-            case "create-receive-session" -> handleCreateReceiveSession(sid, requestId, payload);
             case "invite-peer" -> handleInvitePeer(sid, requestId, payload);
             case "join-session" -> handleJoinSession(sid, requestId, payload);
             case "webrtc-signal" -> {
@@ -113,7 +138,9 @@ public class SignalingWebSocketHandler extends TextWebSocketHandler {
         }
         presence.registerPeer(sid, str(payload.get("deviceId")), str(payload.get("name")),
                 str(payload.get("deviceType")), str(payload.get("platform")));
-        broadcastNearbyPeers();
+        if (presence.isLocalDiscoveryEnabled()) {
+            broadcastNearbyPeers();
+        }
         return buildAck(requestId, true, Map.of("selfId", sid, "devices", presence.getNearbySnapshot(sid)), null);
     }
 
@@ -147,15 +174,6 @@ public class SignalingWebSocketHandler extends TextWebSocketHandler {
         return buildAck(requestId, true, data, null);
     }
 
-    private Map<String, Object> handleCreateReceiveSession(String sid, String requestId, Map<String, Object> payload) {
-        if (!rateLimiter.allow(sid, "create-receive-session", 25, 30_000)) {
-            return buildAck(requestId, false, null, "Rate limit exceeded.");
-        }
-        var result = sessions.createReceiveSession(sid, presence.getPeer(sid), str(payload.get("name")));
-        if (!result.ok()) return buildAck(requestId, false, null, result.error());
-        return buildAck(requestId, true, Map.of("code", result.data().code, "expiresAt", result.data().expiresAt.toEpochMilli()), null);
-    }
-
     private Map<String, Object> handleInvitePeer(String sid, String requestId, Map<String, Object> payload) {
         if (!rateLimiter.allow(sid, "invite-peer", 20, 30_000)) {
             return buildAck(requestId, false, null, "Too many invites. Please wait.");
@@ -173,14 +191,16 @@ public class SignalingWebSocketHandler extends TextWebSocketHandler {
             return buildAck(requestId, false, null, "Create a transfer session first.");
         }
         sendEvent(targetPeerId, "incoming-invite", Map.of(
-                "code", s.code, "fromDevice", s.senderDevice, "mode", s.mode,
+                "code", s.code, "fromDevice", s.senderDevice.toPublicPeer(), "mode", s.mode,
                 "files", s.files, "totalSize", s.totalSize, "expiresAt", s.expiresAt.toEpochMilli()
         ));
         return buildAck(requestId, true, Map.of("sent", true), null);
     }
 
     private Map<String, Object> handleJoinSession(String sid, String requestId, Map<String, Object> payload) {
-        if (!rateLimiter.allow(sid, "join-session", 30, 30_000)) {
+        String ip = presence.getClientIp(sid);
+        if (!rateLimiter.allow(sid, "join-session", 30, 30_000)
+                || (!"unknown".equals(ip) && !rateLimiter.allow("ip:" + ip, "join-session", 40, 30_000))) {
             return buildAck(requestId, false, null, "Too many join attempts. Please slow down.");
         }
         PresenceService.PeerInfo joiner = presence.getPeer(sid);
@@ -188,9 +208,9 @@ public class SignalingWebSocketHandler extends TextWebSocketHandler {
         if (!result.ok()) return buildAck(requestId, false, null, result.error());
 
         SessionService.ActiveSession s = result.data();
-        PresenceService.PeerInfo peerInfo = joiner != null
+        PresenceService.PeerInfo peerInfo = (joiner != null
                 ? joiner
-                : new PresenceService.PeerInfo(sid, sid, "Connected Device", "browser", "Browser", System.currentTimeMillis(), false);
+                : new PresenceService.PeerInfo(sid, sid, "Connected Device", "browser", "Browser", System.currentTimeMillis(), false)).toPublicPeer();
         sendEvent(s.senderSocketId, "peer-joined", Map.of("code", s.code, "peerDevice", peerInfo));
 
         Map<String, Object> data = new HashMap<>();
@@ -201,7 +221,7 @@ public class SignalingWebSocketHandler extends TextWebSocketHandler {
         data.put("files", s.files);
         data.put("totalSize", s.totalSize);
         data.put("metadata", s.files.isEmpty() ? null : s.files.get(0));
-        data.put("peerDevice", s.senderDevice);
+        data.put("peerDevice", s.senderDevice.toPublicPeer());
         return buildAck(requestId, true, data, null);
     }
 
@@ -254,7 +274,9 @@ public class SignalingWebSocketHandler extends TextWebSocketHandler {
     }
 
     private Map<String, Object> handleJoinRoom(String sid, String requestId, Map<String, Object> payload) {
-        if (!rateLimiter.allow(sid, "join-room", 30, 30_000)) {
+        String ip = presence.getClientIp(sid);
+        if (!rateLimiter.allow(sid, "join-room", 30, 30_000)
+                || (!"unknown".equals(ip) && !rateLimiter.allow("ip:" + ip, "join-room", 40, 30_000))) {
             return buildAck(requestId, false, null, "Too many join attempts.");
         }
         var res = rooms.joinRoom(sid, presence.getPeer(sid), str(payload.get("code")));
@@ -268,12 +290,15 @@ public class SignalingWebSocketHandler extends TextWebSocketHandler {
         data.put("status", p.status);
         data.put("files", r.files);
         data.put("totalSize", r.totalSize);
-        data.put("senderDevice", r.senderDevice);
+        data.put("senderDevice", r.senderDevice.toPublicPeer());
         data.put("expiresAt", r.expiresAt.toEpochMilli());
         return buildAck(requestId, true, data, null);
     }
 
     private Map<String, Object> handleApproveRoomReceiver(String sid, String requestId, Map<String, Object> payload) {
+        if (!rateLimiter.allow(sid, "room-admin", 30, 10_000)) {
+            return buildAck(requestId, false, null, "Rate limit exceeded.");
+        }
         String code = str(payload.get("code"));
         String receiverId = str(payload.get("receiverId"));
         var res = rooms.approveReceiver(sid, code, receiverId);
@@ -284,6 +309,9 @@ public class SignalingWebSocketHandler extends TextWebSocketHandler {
     }
 
     private Map<String, Object> handleRejectOrCancelRoomReceiver(String sid, String requestId, Map<String, Object> payload, String status) {
+        if (!rateLimiter.allow(sid, "room-admin", 30, 10_000)) {
+            return buildAck(requestId, false, null, "Rate limit exceeded.");
+        }
         String code = str(payload.get("code"));
         String receiverId = str(payload.get("receiverId"));
         var res = rooms.rejectOrCancelReceiver(sid, code, receiverId, status);
@@ -295,6 +323,9 @@ public class SignalingWebSocketHandler extends TextWebSocketHandler {
     }
 
     private Map<String, Object> handleUpdateRoomOptions(String sid, String requestId, Map<String, Object> payload) {
+        if (!rateLimiter.allow(sid, "room-admin", 30, 10_000)) {
+            return buildAck(requestId, false, null, "Rate limit exceeded.");
+        }
         String code = str(payload.get("code"));
         Boolean allowLate = payload.get("allowLateJoin") instanceof Boolean b ? b : null;
         Integer maxRx = payload.get("maxReceivers") instanceof Number n ? n.intValue() : null;
@@ -343,11 +374,13 @@ public class SignalingWebSocketHandler extends TextWebSocketHandler {
         boolean hadPeer = presence.removePeer(peerId);
         applyLeaveOutcome(sessions.leaveOrDisconnect(peerId, "disconnected"));
         applyRoomLeave(rooms.leaveOrDisconnect(peerId));
-        if (hadPeer) broadcastNearbyPeers();
+        if (hadPeer && presence.isLocalDiscoveryEnabled()) broadcastNearbyPeers();
     }
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        Object ip = session.getAttributes().get("clientIp");
+        if (ip instanceof String s) releaseIpSlot(s);
         disconnectPeer(session.getId());
     }
 
@@ -375,13 +408,19 @@ public class SignalingWebSocketHandler extends TextWebSocketHandler {
     }
 
     private void applyLeaveOutcome(SessionService.LeaveOutcome outcome) {
-        if (outcome == null || outcome.notifySocketId() == null) return;
-        sendEvent(outcome.notifySocketId(), outcome.sessionDestroyed() ? "session-closed" : "peer-left",
-                Map.of("code", outcome.code(), "reason", outcome.reason()));
+        if (outcome == null) return;
+        if (outcome.sessionDestroyed()) {
+            turbo.cancelPipesForSession(outcome.code());
+        }
+        if (outcome.notifySocketId() != null) {
+            sendEvent(outcome.notifySocketId(), outcome.sessionDestroyed() ? "session-closed" : "peer-left",
+                    Map.of("code", outcome.code(), "reason", outcome.reason()));
+        }
     }
 
     private void notifySessionClosed(SessionService.ActiveSession s, String reason) {
         if (s == null) return;
+        turbo.cancelPipesForSession(s.code);
         sendEvent(s.senderSocketId, "session-closed", Map.of("code", s.code, "reason", reason));
         if (s.receiverSocketId != null) sendEvent(s.receiverSocketId, "session-closed", Map.of("code", s.code, "reason", reason));
     }

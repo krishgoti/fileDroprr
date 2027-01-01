@@ -102,9 +102,11 @@ export default function Sidebar({
 
   return (
     <>
-      {/* Desktop fixed sidebar */}
-      <aside className="hidden lg:flex flex-col w-[240px] shrink-0 sticky top-0 h-screen border-r border-[var(--neo-border)]">
-        {content}
+      {/* Desktop fixed full-height sidebar with sticky inner nav */}
+      <aside className="hidden lg:block w-[240px] shrink-0 self-stretch neo-sidebar border-r border-[var(--neo-border)]">
+        <div className="sticky top-0 h-screen">
+          {content}
+        </div>
       </aside>
 
       {/* Tablet / mobile collapsible drawer */}

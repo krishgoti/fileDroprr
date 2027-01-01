@@ -25,7 +25,8 @@ spring:
 
 server:
   shutdown: graceful
-  forward-headers-strategy: framework
+  # ClientIpResolver handles single-hop trusted reverse-proxy headers explicitly (avoids double-handling XFF)
+  forward-headers-strategy: none
   tomcat:
     connection-timeout: 20s
     max-connections: 4096

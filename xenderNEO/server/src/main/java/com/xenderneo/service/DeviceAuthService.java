@@ -58,15 +58,8 @@ public class DeviceAuthService {
                 deviceRepo.save(existing);
                 return new AuthResult(true, deviceId, presentedToken.trim(), null, 200);
             }
-            // Legacy pre-V4 row with no auth hash yet -> bind a fresh credential securely
-            String freshToken = generateToken();
-            existing.setAuthTokenHash(hashToken(freshToken));
-            existing.setName(name);
-            existing.setDeviceType(type);
-            existing.setPlatform(platform);
-            existing.setLastSeenAt(now);
-            deviceRepo.save(existing);
-            return new AuthResult(true, deviceId, freshToken, null, 200);
+            // Refuse to silently bind a credential to an existing unauthenticated row (prevents pre-hijacking)
+            return new AuthResult(false, null, null, "Existing device record has no bound credential. Use a new device identity.", 403);
         }
 
         String freshToken = generateToken();

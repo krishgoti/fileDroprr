@@ -105,7 +105,8 @@ async function tryCreateOpfsWriter(
 }
 
 function createMemoryWriter(mimeType: string): ReceiveStreamWriter {
-  const indexedChunks: Uint8Array[] = [];
+  const indexedChunks: Array<{ offset: number; data: Uint8Array }> = [];
+  const seenOffsets = new Set<number>();
   const sequentialChunks: Uint8Array[] = [];
   let hasRandomWrite = false;
   let bytesWritten = 0;
@@ -114,9 +115,9 @@ function createMemoryWriter(mimeType: string): ReceiveStreamWriter {
     mode: 'memory',
     async writeAt(offset: number, chunk: Uint8Array) {
       hasRandomWrite = true;
-      // Preserve order by storing offset-tagged entries when writing out of order
-      indexedChunks.push(chunk.slice());
-      void offset;
+      if (seenOffsets.has(offset)) return;
+      seenOffsets.add(offset);
+      indexedChunks.push({ offset, data: chunk.slice() });
       bytesWritten += chunk.byteLength;
     },
     async append(chunk: Uint8Array) {
@@ -124,14 +125,18 @@ function createMemoryWriter(mimeType: string): ReceiveStreamWriter {
       bytesWritten += chunk.byteLength;
     },
     async finalize() {
-      const parts = hasRandomWrite ? indexedChunks : sequentialChunks;
+      const parts = hasRandomWrite
+        ? indexedChunks.sort((a, b) => a.offset - b.offset).map((entry) => entry.data)
+        : sequentialChunks;
       const blob = new Blob(parts as BlobPart[], { type: mimeType || 'application/octet-stream' });
       indexedChunks.length = 0;
+      seenOffsets.clear();
       sequentialChunks.length = 0;
       return { blob, bytesWritten, cleanup: async () => {} };
     },
     async abort() {
       indexedChunks.length = 0;
+      seenOffsets.clear();
       sequentialChunks.length = 0;
       bytesWritten = 0;
     },
@@ -158,9 +163,12 @@ export async function createIndexedReceiveWriter(
   if (preferOpfs) {
     const opfs = await tryCreateOpfsWriter(fileId, mimeType, expectedSize);
     if (opfs) {
+      const writtenIndices = new Set<number>();
       return {
         ...opfs,
         writeChunk(chunkIndex: number, payload: Uint8Array, chunkSize: number) {
+          if (writtenIndices.has(chunkIndex)) return Promise.resolve();
+          writtenIndices.add(chunkIndex);
           return opfs.writeAt(chunkIndex * chunkSize, payload);
         },
       };

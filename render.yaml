@@ -17,6 +17,11 @@ services:
         value: https://filedroprr.vercel.app
       - key: XENDERNEO_ADMIN_API_KEY
         generateValue: true
+      # Configure TURN relay in the Render Dashboard for cross-network transfers behind symmetric NAT:
+      - key: XENDERNEO_TURN_URLS
+        sync: false
+      - key: XENDERNEO_TURN_SHARED_SECRET
+        sync: false
       - key: POSTGRES_HOST
         fromDatabase:
           name: filedroprr-db

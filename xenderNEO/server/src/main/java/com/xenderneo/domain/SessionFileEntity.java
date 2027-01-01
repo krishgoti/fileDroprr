@@ -9,7 +9,7 @@ import jakarta.persistence.Table;
 @Table(name = "session_files")
 public class SessionFileEntity {
     @Id
-    @Column(length = 64)
+    @Column(length = 128)
     private String id;
 
     @Column(name = "session_code", nullable = false, length = 6)

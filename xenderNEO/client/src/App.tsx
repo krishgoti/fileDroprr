@@ -3,6 +3,7 @@ import { ArrowLeftRight, ClipboardCopy, FolderOpen, Home, Info, Laptop, Loader2,
 import DashboardLayout from './components/dashboard/DashboardLayout.tsx';
 import type { NavItem } from './components/dashboard/Sidebar.tsx';
 import ConfirmModal, { type ConfirmDialogState } from './components/ConfirmModal.tsx';
+import LandingView from './components/landing/LandingView.tsx';
 import HomeView from './views/HomeView.tsx';
 
 // Lazy-load secondary views so the initial homepage paints fast on mobile and desktop
@@ -44,8 +45,8 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 export default function App() {
-  const [view, setView] = useState<AppView>('home');
-  const [connectPcReturnView, setConnectPcReturnView] = useState<'home' | 'devices'>('home');
+  const [view, setView] = useState<AppView>('landing');
+  const [connectPcReturnView, setConnectPcReturnView] = useState<'landing' | 'home' | 'devices'>('home');
   const [role, setRole] = useState<'sender' | 'receiver' | null>(null);
   const [theme, setTheme] = useState<'dark' | 'light'>('light');
   const [settings, setSettings] = useState<AppSettings>({
@@ -1450,6 +1451,17 @@ export default function App() {
 
   return (
     <>
+      {view === 'landing' ? (
+        <LandingView
+          nearbyDevices={nearbyDevices}
+          recentTransfers={transferHistory}
+          onOpenApp={() => setView('home')}
+          onStartSharing={() => goSend(null)}
+          onOpenReceive={() => goReceive('')}
+          onOpenConnectPc={() => { setConnectPcReturnView('landing'); setView('connect-pc'); }}
+          onOpenAbout={() => setView('about')}
+        />
+      ) : (
       <DashboardLayout
         navItems={NAV_ITEMS}
         activeView={view}
@@ -1479,6 +1491,7 @@ export default function App() {
           {view === 'complete' && <CompleteScreen role={role} results={batchResults} onDownload={(item) => item.downloadUrl && downloadBlob(item.downloadUrl, item.metadata.name)} onViewFiles={() => setView('files')} onSendAnother={() => goSend(null)} onHome={() => setView('home')} />}
         </Suspense>
       </DashboardLayout>
+      )}
 
       {incomingInvite && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">

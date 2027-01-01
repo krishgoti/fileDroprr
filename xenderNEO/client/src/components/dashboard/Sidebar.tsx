@@ -1,4 +1,4 @@
-import { Info, X } from 'lucide-react';
+import { Globe, Info, X } from 'lucide-react';
 import type { AppView } from '../../types/protocol.ts';
 
 export interface NavItem {
@@ -80,9 +80,17 @@ export default function Sidebar({
         })}
       </nav>
 
-      {/* Subtle footer link keeping About Us accessible without crowding primary nav */}
-      {aboutItem && (
-        <div className="px-3 py-3 border-t border-[var(--neo-border)] shrink-0">
+      {/* Subtle footer links keeping Overview & About Us accessible without crowding primary nav */}
+      <div className="px-3 py-3 border-t border-[var(--neo-border)] shrink-0 flex flex-col gap-0.5">
+        <button
+          type="button"
+          onClick={() => { onNavigate('landing'); onCloseMobile?.(); }}
+          className="focus-neo w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-[13px] neo-subtle font-medium neo-hover hover:neo-text transition-colors"
+        >
+          <Globe className="w-[16px] h-[16px] shrink-0" />
+          <span>Overview</span>
+        </button>
+        {aboutItem && (
           <button
             type="button"
             onClick={() => { onNavigate('about'); onCloseMobile?.(); }}
@@ -95,8 +103,8 @@ export default function Sidebar({
             <Info className="w-[16px] h-[16px] shrink-0" />
             <span>About Us</span>
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 

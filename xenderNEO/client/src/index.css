@@ -133,3 +133,77 @@
   background: rgba(107, 104, 121, 0.25);
   border-radius: 999px;
 }
+
+/* Lightweight GPU-composited animations for fileDroprr product showcase */
+html {
+  scroll-behavior: smooth;
+}
+
+@keyframes fd-float-a {
+  0%, 100% { transform: translate3d(0, 0px, 0); }
+  50% { transform: translate3d(0, -10px, 0); }
+}
+
+@keyframes fd-float-b {
+  0%, 100% { transform: translate3d(0, 0px, 0); }
+  50% { transform: translate3d(0, -14px, 0); }
+}
+
+@keyframes fd-float-c {
+  0%, 100% { transform: translate3d(0, 0px, 0); }
+  50% { transform: translate3d(0, -8px, 0); }
+}
+
+@keyframes fd-fade-up {
+  from { opacity: 0; transform: translate3d(0, 18px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes fd-beam-dash {
+  to { stroke-dashoffset: -48; }
+}
+
+@keyframes fd-pulse-soft {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.12); }
+}
+
+.fd-float-laptop { animation: fd-float-c 8s ease-in-out infinite; will-change: transform; }
+.fd-float-tablet { animation: fd-float-a 6.5s ease-in-out infinite 0.6s; will-change: transform; }
+.fd-float-phone { animation: fd-float-b 5.5s ease-in-out infinite 1.1s; will-change: transform; }
+.fd-fade-up { animation: fd-fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.fd-fade-up-1 { animation: fd-fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both; }
+.fd-fade-up-2 { animation: fd-fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both; }
+.fd-fade-up-3 { animation: fd-fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both; }
+.fd-beam { stroke-dasharray: 6 6; animation: fd-beam-dash 1.8s linear infinite; }
+.fd-pulse-dot { animation: fd-pulse-soft 2.2s ease-in-out infinite; }
+
+.fd-reveal {
+  opacity: 0;
+  transform: translate3d(0, 22px, 0);
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fd-reveal.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .fd-float-laptop,
+  .fd-float-tablet,
+  .fd-float-phone,
+  .fd-fade-up,
+  .fd-fade-up-1,
+  .fd-fade-up-2,
+  .fd-fade-up-3,
+  .fd-beam,
+  .fd-pulse-dot {
+    animation: none !important;
+  }
+  .fd-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+}

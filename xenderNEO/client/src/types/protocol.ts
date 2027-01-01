@@ -3,7 +3,7 @@ export type TransferDirection = 'sent' | 'received';
 export type TransferStatus = 'queued' | 'transferring' | 'paused' | 'verifying' | 'completed' | 'failed' | 'cancelled';
 export type EventSeverity = 'info' | 'success' | 'warning' | 'error';
 export type AppView =
-  | 'home' | 'devices' | 'transfers' | 'files' | 'shield' | 'settings' | 'about'
+  | 'landing' | 'home' | 'devices' | 'transfers' | 'files' | 'shield' | 'settings' | 'about'
   | 'connect-pc' | 'send' | 'receive' | 'transfer' | 'complete';
 
 export interface PeerDevice {
